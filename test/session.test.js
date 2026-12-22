@@ -36,7 +36,7 @@ test('botão consequente espera a confirmação e só clica depois dela', async 
   await tick();
   assert.strictEqual(s.approvals.length, 1);
   assert.ok(!ops().includes('click'));
-  s.answer(s.approvals[0].view.id, true);
+  s.answer(s.card.id, 'uma');
   assert.ok(!(await p).isError);
   assert.ok(ops().includes('click'));
 });
@@ -44,7 +44,7 @@ test('recusar não clica', async () => {
   const { s, ops } = make(danger);
   await s.runTool('ver_tela', {});
   const p = s.runTool('clicar', { x: 1, y: 1 });
-  await tick(); s.answer(s.approvals[0].view.id, false);
+  await tick(); s.answer(s.card.id, 'nao');
   assert.ok((await p).isError);
   assert.ok(!ops().includes('click'));
 });
@@ -52,8 +52,8 @@ test('a ação marcada pela IA como consequente também confirma', async () => {
   const { s, ops } = make();
   const p = s.runTool('teclas', { teclas: 'f9', consequente: true, efeito: 'Enviar o pedido' });
   await tick();
-  assert.strictEqual(s.approvals[0].view.title, 'Enviar o pedido');
-  s.answer(s.approvals[0].view.id, false); await p;
+  assert.strictEqual(s.approvals[0].item.title, 'Enviar o pedido');
+  s.answer(s.card.id, 'nao'); await p;
   assert.ok(!ops().includes('keys'));
 });
 test('se a tela muda durante a confirmação, não clica', async () => {
@@ -61,7 +61,7 @@ test('se a tela muda durante a confirmação, não clica', async () => {
   const { s, ops } = make({ probe: () => ({ hwnd: 7, type: 'Button', name: n++ ? 'Pagar' : 'Enviar' }) });
   await s.runTool('ver_tela', {});
   const p = s.runTool('clicar', { x: 1, y: 1 });
-  await tick(); s.answer(s.approvals[0].view.id, true);
+  await tick(); s.answer(s.card.id, 'uma');
   assert.match((await p).content[0].text, /mudou/);
   assert.ok(!ops().includes('click'));
 });

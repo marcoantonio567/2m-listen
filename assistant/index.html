@@ -11,6 +11,7 @@
     <header id="head">
       <span class="dot"></span>
       <b id="status" role="status">Assistente parado</b>
+      <button id="btn-cfg" title="Configurações: permissões liberadas" aria-label="Configurações" aria-pressed="false">⚙</button>
       <button id="btn-speak" title="Ler as respostas em voz alta" aria-label="Ler as respostas em voz alta">🔊</button>
       <button id="btn-min" title="Recolher" aria-label="Recolher">—</button>
     </header>
@@ -21,11 +22,17 @@
         <p>A seta laranja mostra onde o assistente vai clicar. Você pode mexer no mouse sem parar a tarefa; para interromper, diga “pare” ou clique em <b>Interromper</b>. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> encerra na hora.</p>
       </div>
     </div>
+    <section id="config" aria-labelledby="cfg-title" hidden>
+      <b id="cfg-title">Permissões liberadas</b>
+      <p id="cfg-note"></p>
+      <ul id="cfg-list"></ul>
+      <div class="row"><button id="cfg-all">Revogar todas</button><button id="cfg-back" class="primary">Voltar</button></div>
+    </section>
     <div id="approval" role="alertdialog" aria-labelledby="ap-title" hidden>
-      <small>Confirme antes de continuar</small>
-      <b id="ap-title"></b>
-      <pre id="ap-detail"></pre>
-      <div class="row"><button id="ap-no">Recusar</button><button id="ap-yes" class="primary">Permitir uma vez</button></div>
+      <small id="ap-title"></small>
+      <ul id="ap-list"></ul>
+      <p id="ap-later"></p>
+      <div class="row"><button id="ap-no">Recusar</button><button id="ap-always" title="Libera o que está indicado em cada item; dá para revogar em ⚙">Permitir sempre</button><button id="ap-yes" class="primary">Permitir uma vez</button></div>
     </div>
     <div id="partial"></div>
     <div id="vu" title="Nível do microfone"><i></i></div>

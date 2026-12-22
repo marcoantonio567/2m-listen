@@ -82,7 +82,7 @@ test('dentro da sequência, botão consequente continua esperando a confirmaçã
   const p = claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 4 });
   await until(() => s.approvals.length);
   assert.strictEqual(ops().filter(o => o === 'click').length, 1);
-  s.answer(s.approvals[0].view.id, false);
+  s.answer(s.card.id, 'nao');
   assert.match((await p).content[0].text, /Passo 2 .*recusou[\s\S]*não foram executados/);
   assert.strictEqual(ops().filter(o => o === 'click').length, 1); // nem o “Enviar” nem o passo seguinte
   s.stop();
@@ -93,8 +93,8 @@ test('passo marcado como consequente confirma também em abrir e digitar', async
     await s.say('faça isso');
     const p = claude.act({ ...passo, consequente: true, efeito: 'Algo importante' });
     await until(() => s.approvals.length);
-    assert.strictEqual(s.approvals[0].view.title, 'Algo importante');
-    s.answer(s.approvals[0].view.id, false); await p;
+    assert.strictEqual(s.approvals[0].item.title, 'Algo importante');
+    s.answer(s.card.id, 'nao'); await p;
     assert.strictEqual(st.hwnd, 7); assert.strictEqual(st.els[0].value, '');
     s.stop();
   }

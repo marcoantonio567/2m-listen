@@ -46,3 +46,41 @@ test('comandos de voz', () => {
   assert.strictEqual(g.voiceCommand('Encerrar sessão.'), 'encerrar');
   for (const t of ['para o João escreva um e-mail', 'não gostei, volte', 'abra o navegador']) no(g.voiceCommand(t));
 });
+
+// ---- o que pode ser liberado com “Permitir sempre”
+const always = (v) => { assert.ok(v && v.key && v.label, JSON.stringify(v)); return v.key; };
+const never = (v, why) => { assert.ok(v, why); assert.strictEqual(v.key, undefined, why); };
+const ps = (command) => g.forTool('PowerShell', { command });
+test('risco nunca pode ser liberado para sempre: telas e teclas', () => {
+  for (const name of ['Enviar', 'Excluir', 'Comprar', 'Pagar agora', 'Finalizar compra', 'Transferir', 'Publicar', 'Instalar', 'Confirmar', 'Aceito', 'Cadastrar e enviar']) never(g.forClick({ type: 'Button', name, process: 'msedge' }), name);
+  never(g.forClick({ type: 'Button', name: 'Ligar', process: 'WhatsApp' })); never(g.forClick({ type: 'MenuItem', name: 'Formatar...', process: 'explorer' }));
+  never(g.forKeys('enter', { process: 'cmd' })); never(g.forKeys('enter', { process: 'WhatsApp' })); never(g.forKeys('delete', { process: 'explorer' })); never(g.forKeys('ctrl+enter', {}));
+  assert.notStrictEqual(always(g.forClick({ type: 'Button', name: 'Cadastrar', process: 'a' })), always(g.forClick({ type: 'Button', name: 'Cadastrar', process: 'b' })));
+});
+test('PowerShell: consultas têm uma liberação só; o resto, só o comando exato; risco, nunca', () => {
+  for (const c of ['Get-Date', 'Get-ChildItem C:\\proj | Sort-Object Length | Select-Object -First 5', "Get-Process | Where-Object CPU -gt 10; Get-Date"]) assert.strictEqual(always(ps(c)), 'powershell?', c);
+  // disfarçados de consulta
+  for (const c of ['Get-Date; Remove-Item a', 'Get-ChildItem | Remove-Item', 'Get-ChildItem | % { $_.Delete() }', 'Get-Date $(Remove-Item a)', 'Get-Content (rm a)', 'Get-Date\nrm a', 'Get-Date & del a', 'Get-Content \\\\servidor\\x', 'Get-Content env:TOKEN', 'Get-Content a > b'])
+    assert.notStrictEqual(ps(c).key, 'powershell?', c);
+  assert.notStrictEqual(always(ps('New-Item -ItemType Directory a')), always(ps('New-Item -ItemType Directory b')));
+  for (const c of ['Remove-Item a', 'rm a', 'del a', 'Get-ChildItem | Remove-Item', 'iex $x', 'Invoke-WebRequest x', 'curl x', 'powershell -enc AAAA', '.\\x.ps1', 'python a.py', '[IO.File]::Delete("a")', 'git push', 'Stop-Computer', 'winget install x',
+    'Send-MailMessage', 'Get-Content C:\\Users\\a\\.ssh\\id_rsa', '& $x', '']) never(ps(c), c);
+  never(g.forTool('PowerShell', { command: 'Get-Date', dangerouslyDisableSandbox: true }));
+});
+test('arquivos: libera por pasta, sem subpastas, e nunca o que executa ou é do sistema', () => {
+  const w = (file_path) => g.forTool('Write', { file_path }, 'C:\\trabalho');
+  assert.strictEqual(always(w('C:\\Docs\\a.txt')), always(w('c:\\docs\\x\\..\\b.TXT')));
+  assert.notStrictEqual(always(w('C:\\Docs\\a.txt')), always(w('C:\\Docs\\sub\\a.txt')));
+  assert.strictEqual(always(w('nota.txt')), 'pasta:c:\\trabalho');
+  for (const f of ['C:\\Docs\\a.bat', 'C:\\Docs\\a.exe.', 'C:\\Docs\\a.txt:x.txt', 'C:\\Docs\\a', '\\\\srv\\c\\a.txt', 'C:\\Users\\m\\AppData\\Roaming\\2M Listen\\assistente-permissoes.json', 'C:\\Windows\\x.txt', 'C:\\Docs\\..\\Windows\\x.txt', 'C:\\p\\.env', '']) never(w(f), f);
+});
+test('conectores: libera por ferramenta; enviar, excluir e afins, nunca', () => {
+  assert.notStrictEqual(always(g.forTool('mcp__crm__criar_demanda')), always(g.forTool('mcp__crm__editar_demanda')));
+  always(g.forTool('mcp__claude_ai_Gmail__create_draft'));
+  for (const t of ['send_message', 'reply', 'forward', 'trash_thread', 'delete_label', 'excluir_compromisso', 'remover_ausencia', 'enviar_mensagem', 'share_file', 'sendMessage', 'batch_clear_values', 'execute_sql', 'pay']) never(g.forTool('mcp__x__' + t), t);
+  never(g.forTool('FerramentaNova'));
+});
+test('abrir programas: libera o caminho exato, menos instaladores e downloads', () => {
+  always(g.forOpenFile('C:\\Apps\\editor.exe'));
+  for (const f of ['C:\\Users\\a\\Downloads\\x.exe', 'C:\\Apps\\setup.exe', 'C:\\Apps\\x.msi', 'C:\\Apps\\Desinstalar.exe']) never(g.forOpenFile(f), f);
+});

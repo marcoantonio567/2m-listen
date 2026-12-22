@@ -22,7 +22,11 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 - **Cursor do assistente**: uma seta laranja, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com um anel. É só um desenho: não recebe cliques e não aparece nas capturas.
 - **Parar**: diga “pare” ou clique em **■ Interromper**, que aparece ao lado do botão flutuante (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até o botão, o assistente espera você clicar.
-- **Confirmação**: enviar, comprar, excluir, instalar, rodar comandos, alterar arquivos e afins esperam o seu clique em **Permitir uma vez**. Por voz só dá para recusar.
+- **Confirmação**: quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
+  - **Permitir uma vez / Permitir tudo**: vale para o que está na lista, naquela tarefa.
+  - **Permitir sempre**: não pergunta mais para aquele tipo de ação. O que fica liberado aparece em cada item: arquivos de uma pasta (sem as subpastas), consultas do PowerShell que só leem, um comando exato, uma ferramenta de um conector, um programa ou um botão num programa.
+  - **Sempre perguntam**: excluir, pagar, comprar, enviar, publicar, instalar, aceitar termos, comandos que apagam ou rodam outros programas, arquivos executáveis e pastas do sistema. Na lista aparecem primeiro, como ação de risco.
+  - **Ver e revogar**: botão **⚙** do painel, ou botão direito no botão flutuante → **Permissões liberadas**.
 - **Rapidez**: o assistente lê os botões e campos da janela em uso pela acessibilidade do Windows, faz vários passos por resposta e só usa imagem quando o programa não descreve os próprios controles.
 - **Receitas**: uma tarefa que deu certo é repetida sem consultar o Claude quando você faz o mesmo pedido, com as mesmas confirmações. Se algo na tela estiver diferente, o Claude assume e a receita antiga é descartada.
   Só vira receita o que você disse por inteiro: pedidos que dependem do dia, da conversa ou de conectores continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
@@ -32,7 +36,7 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 - **Voz das respostas**: voz neural em português do Brasil, gerada no próprio computador: grátis, sem conta e sem enviar o texto. No primeiro uso o app baixa o modelo (145 MB); durante a sessão ela usa perto de 400 MB de memória.
   Enquanto baixa, ou se ela falhar ou demorar demais, quem fala é a voz instalada no Windows. O botão **🔊** do painel liga e desliga a fala. Para trocar de voz, mude `SPEAKER` em `assistant/voice-local.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
-- Botão direito no botão flutuante: escolher o modelo do Claude, apagar as receitas ou fechar o 2M Listen.
+- Botão direito no botão flutuante: escolher o modelo do Claude, ver as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
 ## Dados e privacidade
 Durante a sessão, vão para o Claude os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
@@ -40,6 +44,7 @@ Durante a sessão, vão para o Claude os seus pedidos, cada um com os nomes, val
 Tudo fica em `%APPDATA%\2M Listen`:
 - `assistente.json`: modelo, leitura em voz alta e posição do botão.
 - `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
+- `assistente-permissoes.json`: o que você liberou com “Permitir sempre”.
 - `assistente-tempos.jsonl`: duração de cada etapa dos pedidos, sem o conteúdo deles. `npm run tempos` mostra o resumo por dia.
 - `assistente-voz`: modelo do reconhecimento de fala.
 - `assistente-fala`: modelo da voz das respostas.
@@ -51,5 +56,5 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
 - `assistant/voice.js`, `voice-local.js` e `voice-text.js`: voz das respostas, com o modelo [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) da Supertone (OpenRAIL-M).
-- `assistant/gate.js`: o que precisa de confirmação. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
+- `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
 - `npm test` roda os testes.

@@ -23,10 +23,11 @@ Como trabalhar:
 - A lista já mostra valores, marcações e textos visíveis: não peça imagem para conferir o que ela mostra. Use ver_tela (ou imagem=true) quando a lista não bastar; só depois de uma captura use x e y, nos pixels dela.
 - Prefira atalhos de teclado e abrir/janelas a caçar ícones. Telas de configuração do Windows abrem direto: abrir “ms-settings:bluetooth”, “ms-settings:display”, “ms-settings:nightlight”, “ms-settings:sound”.
 - Se houver um conector próprio para a tarefa (e-mail, agenda, CRM, arquivos na nuvem), procure com ToolSearch e prefira-o à tela.
-- PowerShell e alterações de arquivo sempre pedem confirmação ao usuário.
+- PowerShell, arquivos e conectores que alteram algo podem precisar de permissão. Se a tarefa for usar mais de um deles, planeje antes e chame pedir_permissoes uma única vez, com tudo o que vai fazer e os comandos exatos; depois execute exatamente aquilo. Comandos e alterações independentes, mande juntos na mesma resposta.
+- Para criar ou alterar arquivos de texto use Write e Edit, nunca o PowerShell. Para consultar algo no PowerShell, use só comandos de leitura simples (Get-ChildItem, Get-Process…), sem variáveis, blocos ou parênteses. Assim o usuário pode liberar a pasta ou as consultas uma vez só.
 
 Confirmação:
-- Marque consequente=true, com o efeito descrito, em todo passo que envie, publique, compre, pague, exclua, instale, aceite termos, altere contas ou permissões, ou mude algo fora deste computador. O app mostra a confirmação; não peça outra em texto. Na dúvida, marque.
+- Marque consequente=true, com o efeito descrito, em todo passo que envie, publique, compre, pague, exclua, instale, aceite termos, altere contas ou permissões, ou mude algo fora deste computador. O app mostra a confirmação; não peça outra em texto. Na dúvida, marque. Não marque o que se desfaz fácil e não sai do computador: abrir, navegar, pesquisar, preencher um campo, ligar ou desligar uma opção.
 - Se uma ação for recusada, não tente o mesmo resultado por outro caminho. Pergunte o que o usuário prefere.
 
 Segurança:
@@ -63,6 +64,14 @@ const TOOLS = [
     { passos: { type: 'array', items: STEP, minItems: 1, maxItems: 30 }, imagem: { type: 'boolean', description: 'só se a lista de controles não bastar para conferir: uma captura no fim deixa a tarefa mais lenta' } }, ['passos']),
   tool('ver_tela', 'Captura a tela e lista os controles da janela em foco.', { monitor: num('0 = primeiro (padrão)') }, [], true),
   tool('janelas', 'Lista as janelas abertas ou, com id, traz uma para a frente.', { id: num('id da janela') }),
+  tool('pedir_permissoes', 'Pede de uma vez ao usuário as permissões de uma tarefa com várias ações de PowerShell, arquivos ou conectores. Valem só para o pedido atual e só para o que foi listado. Ações de risco (excluir, enviar, pagar, instalar…) ainda confirmam na hora.', {
+    itens: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', required: ['ferramenta', 'descricao'], additionalProperties: false, properties: {
+      ferramenta: { type: 'string', description: 'PowerShell, Write, Edit ou o nome completo da ferramenta do conector (mcp__…)' },
+      descricao: { type: 'string', description: 'O que será feito e por quê, em uma frase para o usuário' },
+      comando: { type: 'string', description: 'PowerShell: o comando exato que será executado' },
+      arquivo: { type: 'string', description: 'Write e Edit: caminho completo' },
+    } } },
+  }, ['itens']),
   tool('esperar', 'Espera até 10 segundos e devolve uma captura e os controles.', { segundos: num('segundos') }, ['segundos'], true),
 ];
 
@@ -83,14 +92,17 @@ function describe({ title, process, els, texts, more, complete }) {
 
 // deps: { env, claudeBin, model, workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt() },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
-//         recipes (recipes.js) e timings (timings.js), opcionais }
+//         recipes (recipes.js), timings (timings.js) e permissions (permissions.js), opcionais }
 class Session {
   constructor(deps) {
     this.d = deps;
     this.state = 'parada';   // parada | iniciando | pronta | trabalhando
     this.turn = 0;           // muda a cada interrupção: ações do turno anterior param
     this.shots = null;       // última captura (para converter coordenadas)
-    this.approvals = [];
+    this.approvals = [];     // confirmações esperando resposta; o painel mostra todas juntas (card)
+    this.grants = new Set(); // permitido de uma vez para o pedido atual (pedir_permissoes)
+    this.uses = new Map();   // ferramentas que o Claude pediu na resposta em curso, para perguntar todas de uma vez
+    this.ahead = null;       // passos seguintes já confirmados junto com um anterior
     this.queue = Promise.resolve();
     this.mic = null;
     this.spokeUntil = 0;
@@ -107,7 +119,13 @@ class Session {
   set speaking(on) { if (this.talking && !on) this.spokeUntil = Date.now(); this.talking = on; }
   get active() { return this.state !== 'parada'; }
   set(state) { this.state = state; this.stopping = false; this.emitStatus(); }
-  emitStatus() { this.d.emit({ type: 'status', state: this.state, mic: !!this.mic, micNote: this.micNote || '', stopping: !!this.stopping, approval: this.approvals[0]?.view || null }); }
+  emitStatus() { this.d.emit({ type: 'status', state: this.state, mic: !!this.mic, micNote: this.micNote || '', stopping: !!this.stopping, approval: this.card }); }
+  // várias confirmações que entram ou saem juntas chegam ao painel de uma vez só
+  emitSoon() {
+    if (this.soon) return;
+    this.soon = true;
+    queueMicrotask(() => { this.soon = false; this.emitStatus(); });
+  }
   log(text, kind = 'acao') { this.d.emit({ type: 'log', kind, text }); }
 
   // ------------------------------------------------------------ início e fim
@@ -174,7 +192,7 @@ class Session {
   stop(reason = '') {
     if (!this.active) return;
     this.timeEnd('encerrado');
-    this.rec = null; this.local = false; this.notes = [];
+    this.rec = null; this.local = false; this.notes = []; this.forget();
     this.run = null;
     this.turn++;
     clearTimeout(this.idle);
@@ -285,6 +303,7 @@ class Session {
     if (this.state === 'trabalhando') this.interrupt(true); else this.d.emit({ type: 'hush' });
     this.touch();
     this.log(text, 'usuario');
+    this.forget();
     const turn = ++this.turn, answering = this.asked; // resposta a uma pergunta do assistente depende da conversa
     this.asked = false;
     this.local = true;
@@ -337,6 +356,7 @@ class Session {
   }
   interrupt(silent = false) {
     this.turn++; // a ação que estiver no meio para antes do próximo passo
+    this.forget();
     this.clearApprovals();
     this.d.emit({ type: 'hush' });
     if (this.state !== 'trabalhando') return;
@@ -384,10 +404,15 @@ class Session {
       if (c) { this.controls.delete(r.request_id); r.subtype === 'success' ? c.resolve(r.response) : c.reject(new Error(r.error)); }
     } else if (m.type === 'control_request') this.onControl(m.request_id, m.request);
     else if (m.type === 'control_cancel_request') this.clearApprovals(m.request_id);
-    else if (m.type === 'stream_event') { if (this.time && !m.parent_tool_use_id && !this.interrupting) this.time.model(m.event.type); }
+    else if (m.type === 'stream_event') {
+      if (!m.parent_tool_use_id && m.event.type === 'message_start') { this.writing = true; this.uses.clear(); }
+      if (!m.parent_tool_use_id && m.event.type === 'message_stop') this.writing = false;
+      if (this.time && !m.parent_tool_use_id && !this.interrupting) this.time.model(m.event.type);
+    }
     else if (m.type === 'assistant' && !m.parent_tool_use_id) {
       for (const b of m.message.content || []) {
         if (b.type === 'text' && b.text.trim()) { this.asked = /\?["”»)]*\s*$/.test(b.text); this.d.emit({ type: 'reply', text: b.text.trim() }); }
+        if (b.type === 'tool_use') this.uses.set(b.id, { name: b.name, input: b.input });
         // o que passou por outra ferramenta (conector, arquivo, PowerShell) não dá para repetir como receita
         if (b.type === 'tool_use' && this.rec && !/^(mcp__desktop__|ToolSearch$)/.test(b.name)) this.rec.ok = false;
       }
@@ -397,6 +422,7 @@ class Session {
       if (m.is_error && m.result) this.log(m.result, 'erro');
       this.touch();
       if (this.sent || this.local) return; // já há outro pedido em andamento
+      this.forget();
       const rec = this.rec;
       this.rec = null;
       if (rec && rec.ok && rec.steps.length && !m.is_error && !this.asked) this.d.recipes.save(rec.text, rec.steps);
@@ -415,34 +441,87 @@ class Session {
     }
     if (q.subtype === 'can_use_tool') {
       if (this.interrupting) return this.reply(id, { behavior: 'deny', message: 'Interrompido pelo usuário.' });
-      const title = gate.forTool(q.tool_name, q.input);
-      let ok = true;
-      if (title) {
-        const detail = q.input.command || JSON.stringify(q.input, null, 2);
-        ok = await this.approve(title, detail, id);
-      }
-      if (!title || ok) this.log(title || (q.tool_name.startsWith('mcp__') ? 'Consultando ' + q.tool_name.split('__').pop() : 'Consultando ' + q.tool_name));
+      const item = this.needs(q.tool_name, q.input);
+      const ok = !item || await this.permit(id, q);
+      if (ok) this.log(item ? item.title : (q.tool_name.startsWith('mcp__') ? 'Consultando ' + q.tool_name.split('__').pop() : 'Consultando ' + q.tool_name));
       return this.reply(id, ok ? { behavior: 'allow', updatedInput: q.input } : { behavior: 'deny', message: 'O usuário recusou esta ação. Não tente por outro caminho.' });
     }
     this.write({ type: 'control_response', response: { subtype: 'error', request_id: id, error: 'não suportado' } });
   }
 
   // ------------------------------------------------------------ confirmações
-  approve(title, detail = '', key = null) {
+  // O que ainda precisa ser perguntado; null = pode seguir (não exige, já foi liberado para sempre ou para este pedido)
+  needs(name, input) { return this.unanswered(gate.forTool(name, input, this.d.workDir)); }
+  // sem key é ação de risco: nenhuma liberação anterior vale para ela
+  unanswered(item) { return !item || (item.key && (this.d.permissions?.has(item.key) || this.grants.has(item.once))) ? null : item; }
+  forget() { this.grants.clear(); this.uses.clear(); this.writing = false; this.ahead = null; }
+
+  // O CLI pede permissão de uma ferramenta por vez. Aqui se espera a resposta do Claude terminar e se pergunta tudo o que ela pediu junto.
+  async permit(id, q) {
+    const turn = this.turn, sign = (name, input) => JSON.stringify([name, input]);
+    for (const end = Date.now() + 5000; this.writing && Date.now() < end && turn === this.turn;) await sleep(20);
+    if (turn !== this.turn || !this.run) return false;
+    const ask = (name, input) => {
+      const item = this.needs(name, input);
+      return item ? this.approve(item, input.command || JSON.stringify(input, null, 2), id) : Promise.resolve(true);
+    };
+    const mine = this.uses.get(q.tool_use_id), same = mine && sign(mine.name, mine.input) === sign(q.tool_name, q.input);
+    if (!same) return ask(q.tool_name, q.input); // não é o que foi anunciado: pergunta pelo que vai rodar de verdade
+    if (!mine.answer) for (const u of this.uses.values()) if (!u.answer && !u.name.startsWith('mcp__desktop__') && this.needs(u.name, u.input)) u.answer = ask(u.name, u.input);
+    return mine.answer || true;
+  }
+
+  // Permissões da tarefa inteira, antes de começar. O que é de risco aparece na lista, mas confirma na hora, com o conteúdo real.
+  async plan(list, check) {
+    const items = new Map(), later = [];
+    for (const { ferramenta: name, descricao, comando, arquivo } of list) {
+      const item = this.needs(name, name === 'PowerShell' ? { command: comando } : { file_path: arquivo });
+      if (!item) continue;
+      if (!item.key) later.push(descricao); else if (!items.has(item.once)) items.set(item.once, { item, detail: [descricao, comando].filter(Boolean).join('\n') });
+    }
+    const asked = [...items.values()];
+    const note = later.length ? ` Ainda vão pedir confirmação na hora: ${later.join('; ')}.` : '';
+    if (asked.length) {
+      const ok = await Promise.all(asked.map(({ item, detail }) => this.approve(item, detail, null, later)));
+      check();
+      if (ok.includes(false)) throw new Error('O usuário recusou as permissões. Não tente por outro caminho; pergunte o que ele prefere.');
+      for (const { item } of asked) this.grants.add(item.once);
+    }
+    return [{ type: 'text', text: 'Pode seguir com o que foi listado.' + note }];
+  }
+
+  // Uma confirmação só para tudo o que está esperando. O id muda se a lista mudar: um clique nunca vale para o que não estava à vista.
+  // As de risco vêm primeiro: não podem ficar escondidas no fim de uma lista comprida.
+  get card() {
+    const a = [...this.approvals].sort((x, y) => !!x.item.key - !!y.item.key || x.id - y.id);
+    if (!a.length) return null;
+    return { id: a.map(x => x.id).join('.'), items: a.map(x => ({ title: x.item.title, detail: x.detail, always: !x.item.key ? '' : x.item.key.startsWith('powershell:') ? 'executar exatamente este comando' : x.item.label })), later: [...new Set(a.flatMap(x => x.later))] };
+  }
+  approve(item, detail = '', key = null, later = []) {
     return this.clock('confirmacao', new Promise((resolve) => {
-      const a = { key, view: { id: ++this.rid, title, detail: String(detail) } };
+      const a = { id: ++this.rid, key, item, detail: String(detail), later };
       a.finish = (ok) => {
         clearTimeout(a.timer);
         this.approvals = this.approvals.filter(x => x !== a);
-        this.emitStatus();
+        this.emitSoon();
         resolve(ok);
       };
       a.timer = setTimeout(() => a.finish(false), APPROVAL_MS);
       this.approvals.push(a);
-      this.emitStatus();
+      this.emitSoon();
     }));
   }
-  answer(id, ok) { const a = this.approvals.find(x => x.view.id === id); if (a) { this.log((ok ? 'Permitido: ' : 'Recusado: ') + a.view.title, 'aviso'); a.finish(!!ok); } }
+  // choice: 'uma' (só desta vez), 'sempre' (e libera o que puder ser liberado) ou qualquer outra coisa = recusar
+  answer(id, choice) {
+    if (!this.card || this.card.id !== id) return;
+    const ok = choice === 'uma' || choice === 'sempre';
+    for (const a of [...this.approvals]) {
+      const keep = choice === 'sempre' && a.item.key && this.d.permissions;
+      if (keep) try { this.d.permissions.allow(a.item); } catch (e) { this.log('Não consegui salvar a permissão: ' + e.message, 'erro'); }
+      this.log(`${!ok ? 'Recusado' : keep ? 'Permitido sempre' : 'Permitido'}: ${keep ? a.item.label : a.item.title}`, 'aviso');
+      a.finish(ok);
+    }
+  }
   clearApprovals(key) { for (const a of [...this.approvals]) if (key == null || a.key === key) a.finish(false); }
 
   // ------------------------------------------------------------ ferramentas de desktop (uma de cada vez)
@@ -468,13 +547,37 @@ class Session {
     return job;
   }
 
-  async confirm(rule, a, check) {
-    const title = a.consequente ? (a.efeito || rule || 'Ação consequente sem descrição') : rule;
-    if (!title) return false;
-    const ok = await this.approve(title, a.consequente && rule ? rule : '');
+  // el: a janela onde a ação acontece. Devolve true se o usuário teve de responder agora (a tela pode ter mudado enquanto isso).
+  async confirm(rule, a, check, el = {}) {
+    const item = this.stepItem(rule, a);
+    if (!item) return false;
+    const mark = (i) => `${i.title}\n${i.detail}`;
+    // já respondido junto com um passo anterior desta sequência, e continua sendo a mesma ação na mesma janela
+    if (this.ahead?.get(this.now?.p) === mark(item)) return false;
+    const next = this.now ? this.upcoming(this.now.rest, el) : [];
+    const ok = await Promise.all([item, ...next.map(n => n.item)].map(i => this.approve(i, i.detail)));
     check();
-    if (!ok) throw new Error('O usuário recusou esta ação. Não tente por outro caminho; pergunte o que ele prefere.');
+    if (ok.includes(false)) throw new Error('O usuário recusou esta ação. Não tente por outro caminho; pergunte o que ele prefere.');
+    if (next.length) this.ahead = new Map(next.map(n => [n.p, mark(n.item)]));
     return true;
+  }
+  // o que a IA marcou como consequente é sempre de risco, mesmo que a regra permita liberar
+  stepItem(rule, a) {
+    if (a.consequente) return { title: a.efeito || rule?.title || 'Ação consequente sem descrição', detail: a.efeito && rule ? rule.title : '' };
+    const item = this.unanswered(rule);
+    return item && { ...item, detail: '' };
+  }
+  // Passos seguintes que também vão pedir confirmação e já dá para descrever. Depois de abrir outra janela, não dá mais.
+  upcoming(rest, el) {
+    const list = [];
+    for (const p of rest) {
+      if (p.acao === 'abrir') break;
+      const n = Number(p.alvo), name = p.alvo?.nome ?? (Number.isInteger(n) && this.els[n - 1] ? this.els[n - 1].name : p.alvo);
+      const rule = p.acao === 'clicar' && (p.botao || 'esquerdo') === 'esquerdo' && name ? gate.forClick({ name: String(name), process: el.process, title: el.title }) : null;
+      const item = this.stepItem(rule, p);
+      if (item) list.push({ p, item });
+    }
+    return list;
   }
 
   // O usuário levou o mouse até uma janela do assistente (deve estar indo clicar em Interromper): não rouba o mouse dele agora.
@@ -554,11 +657,13 @@ class Session {
   // Executa passos em sequência. done recebe a descrição de cada um que deu certo.
   // Dos passos do modelo, guarda em this.rec o necessário para repetir; os de uma receita já vêm com foco e alvo descritos.
   async steps(list, check, done) {
+    this.ahead = null;
     for (const [i, p] of list.entries()) {
+      this.now = { p, rest: list.slice(i + 1) };
       try { await this.step(p, i > 0, i < list.length - 1, check); } catch (e) {
         if (!(e instanceof Stop)) e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message}`;
         throw e;
-      }
+      } finally { this.now = null; }
       done.push([p.acao, p.nome || p.alvo?.nome || p.texto || p.teclas || ''].join(' ').trim());
     }
   }
@@ -653,6 +758,7 @@ class Session {
       const idle = !this.moved && JSON.stringify(this.els) === was;
       return [{ type: 'text', text: idle ? 'Feito, mas nada mudou na tela nem nos controles.' : 'Feito.' }, ...now];
     }
+    if (name === 'pedir_permissoes') return this.plan(a.itens || [], check);
     if (name === 'ver_tela') {
       this.log('Olhando a tela');
       if (a.monitor != null) this.monitor = a.monitor;
@@ -683,7 +789,7 @@ class Session {
       const rule = name === 'clicar' && (a.botao || 'esquerdo') === 'esquerdo' ? gate.forClick(el) || (opt.el ? gate.forClick(opt.el) : null) : null;
       if (rule || a.consequente || p2) await arrived; // o usuário vê o ponto antes de decidir
       check();
-      if (await this.confirm(rule, a, check)) {
+      if (await this.confirm(rule, a, check, el)) {
         // enquanto o usuário lia, a tela pode ter mudado: só clica se ainda for a mesma coisa
         const now = await probe();
         if (now.hwnd !== el.hwnd || now.name !== el.name || now.type !== el.type || now.match !== el.match) throw new Error('A tela mudou durante a confirmação. Veja a tela de novo.');
@@ -713,7 +819,7 @@ class Session {
       if (name === 'digitar' && opt.into && (el.hwnd !== opt.into.hwnd || !(editable(el) || (el.type === opt.into.type && el.name === opt.into.name)))) throw new Error(`“${opt.into.name}” não recebeu o foco; nada foi digitado.`);
       if (name === 'digitar' && !opt.into && opt.follows && !editable(el)) throw new Error('O foco não está num campo de texto; nada foi digitado. Indique o alvo.');
       const rule = name === 'digitar' ? gate.forText(text, el) : gate.forKeys(a.teclas, el);
-      if (await this.confirm(rule, a, check)) await desk.call('activate', { hwnd: el.hwnd });
+      if (await this.confirm(rule, a, check, el)) await desk.call('activate', { hwnd: el.hwnd });
       check();
       this.log(name === 'digitar' ? `Digitando “${text.length > 60 ? text.slice(0, 60) + '…' : text}”` : `Tecla ${a.teclas}`);
       await before();

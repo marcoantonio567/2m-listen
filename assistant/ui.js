@@ -102,21 +102,54 @@ function render() {
 }
 function showApproval(a) {
   if (a?.id === approval?.id) return;
+  const first = !approval;
   approval = a;
   $('approval').hidden = !a;
   if (!a) return;
-  $('ap-title').textContent = a.title;
-  $('ap-detail').textContent = a.detail;
+  const n = a.items.length, risk = a.items.filter(i => !i.always).length;
+  $('ap-title').textContent = n > 1 ? `Confirme ${n} ações antes de continuar${risk ? ` (${risk} de risco)` : ''}` : 'Confirme antes de continuar';
+  $('ap-list').replaceChildren(...a.items.map(({ title, detail, always }) => {
+    const li = document.createElement('li'), b = document.createElement('b'), pre = document.createElement('pre'), span = document.createElement('span');
+    b.textContent = title; pre.textContent = detail;
+    span.textContent = always ? 'Permitir sempre libera: ' + always : 'Ação de risco: sempre pede confirmação';
+    span.classList.toggle('risk', !always);
+    li.append(b, pre, span);
+    return li;
+  }));
+  $('ap-later').textContent = a.later.length ? 'Ainda vão pedir confirmação na hora: ' + a.later.join('; ') : '';
+  $('ap-yes').textContent = n > 1 ? `Permitir tudo (${n})` : 'Permitir uma vez';
+  $('ap-always').hidden = !a.items.some(i => i.always);
   // evita aceitar sem querer um clique que já estava a caminho
-  $('ap-yes').disabled = true;
-  setTimeout(() => { if (approval === a) $('ap-yes').disabled = false; }, 700);
-  say('Preciso da sua confirmação.');
+  $('ap-yes').disabled = $('ap-always').disabled = true;
+  setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
+  if (first) say('Preciso da sua confirmação.');
+}
+// ------------------------------------------------------------ configurações: o que está sempre permitido
+function showConfig(on) {
+  $('config').hidden = !on; $('log').hidden = on;
+  $('btn-cfg').setAttribute('aria-pressed', on);
+  if (on) loadConfig();
+}
+async function loadConfig() {
+  const list = await act('permissions');
+  $('cfg-note').textContent = list.length ? 'O assistente faz isto sem perguntar. Excluir, pagar, comprar, enviar e outras ações de risco sempre pedem confirmação.' : 'Nada foi liberado. Quando escolher “Permitir sempre” numa confirmação, aparece aqui.';
+  $('cfg-all').hidden = !list.length;
+  $('cfg-list').replaceChildren(...list.map(({ key, label, em }) => {
+    const li = document.createElement('li'), text = document.createElement('div'), when = document.createElement('small'), b = document.createElement('button');
+    text.textContent = label; when.textContent = em ? 'Liberado em ' + new Date(em).toLocaleDateString('pt-BR') : '';
+    b.textContent = 'Revogar'; b.setAttribute('aria-label', 'Revogar: ' + label);
+    b.onclick = async () => { await act('revoke', key); loadConfig(); };
+    text.append(when); li.append(text, b);
+    return li;
+  }));
 }
 function setOpen(open) { document.body.classList.toggle('open', open); $('panel').hidden = !open; $('log').scrollTop = $('log').scrollHeight; }
 
 window.assistant.onEvent((ev) => {
   if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); }
   else if (ev.type === 'open') setOpen(ev.open);
+  else if (ev.type === 'config') showConfig(true);
+  else if (ev.type === 'permissions') { if (!$('config').hidden) loadConfig(); }
   else if (ev.type === 'log') add(ev.kind, ev.text);
   else if (ev.type === 'reply') { add('resposta', ev.text); say(ev.text); }
   else if (ev.type === 'partial') $('partial').textContent = ev.text;
@@ -148,8 +181,12 @@ for (const b of [$('btn-int'), $('mini-int')]) {
 $('btn-mic').onclick = () => act('mic', !mic);
 $('btn-min').onclick = () => act('open', false);
 $('btn-speak').onclick = () => { speak = !speak; if (!speak) hush(); act('speak', speak); render(); };
-$('ap-yes').onclick = () => approval && act('approve', approval.id, true);
-$('ap-no').onclick = () => approval && act('approve', approval.id, false);
+$('ap-yes').onclick = () => approval && act('approve', approval.id, 'uma');
+$('ap-always').onclick = () => approval && act('approve', approval.id, 'sempre');
+$('ap-no').onclick = () => approval && act('approve', approval.id, 'nao');
+$('btn-cfg').onclick = () => showConfig($('config').hidden);
+$('cfg-back').onclick = () => showConfig(false);
+$('cfg-all').onclick = async () => { await act('revokeAll'); loadConfig(); };
 $('text').addEventListener('pointerdown', () => act('focus'));
 $('text').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || !e.target.value.trim()) return;

@@ -9,6 +9,7 @@ const { createCursor } = require('./cursor');
 const { Voice } = require('./voice');
 const { Recipes } = require('./recipes');
 const { Timings } = require('./timings');
+const { Permissions } = require('./permissions');
 const helper = require('./helper');
 
 const STOP_KEY = 'Control+Alt+P';
@@ -207,7 +208,12 @@ const voice = new Voice({
 });
 
 // ---------------------------------------------------------------- tarefas aprendidas e tempos
-let recipes = null;
+let recipes = null, permissions = null;
+function revoke(change) {
+  // na memória já deixou de valer; se não gravar, voltaria ao reabrir o app: o usuário precisa saber
+  try { change(); } catch (e) { send({ type: 'log', kind: 'erro', text: 'A permissão foi revogada só até fechar o app; não consegui salvar: ' + e.message }); }
+  send({ type: 'permissions' });
+}
 function forgetRecipes() {
   recipes.clear();
   const ev = { type: 'log', kind: 'aviso', text: 'Receitas apagadas.' }; send(ev); announce(ev);
@@ -236,6 +242,7 @@ function startSession() {
     cursor,
     resolve,
     recipes,
+    permissions,
     timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
       if (ev.type === 'status') {
@@ -261,7 +268,10 @@ const actions = {
   interrupt: () => session && session.interrupt(),
   mic: (on) => session && session.setMic(!!on),
   text: (t) => { setFocusable(false); if (session) session.say(String(t).slice(0, 8000)); },
-  approve: (id, ok) => session && session.answer(id, ok === true),
+  approve: (id, choice) => { if (session) session.answer(id, choice); send({ type: 'permissions' }); },
+  permissions: () => permissions.list,
+  revoke: (key) => revoke(() => permissions.revoke(key)),
+  revokeAll: () => revoke(() => permissions.clear()),
   speaking: (on) => { if (session) session.speaking = !!on; },
   // o som de uma frase, ou null para a janela usar a voz do Windows
   voice: (text) => (cfg.speak ? voice.say(String(text).slice(0, 500)) : null),
@@ -282,6 +292,7 @@ const actions = {
     { label: 'Modelo (vale na próxima sessão)', submenu: MODELS.map(([model, label]) => ({
       label, type: 'radio', checked: cfg.model === model, click: () => { cfg.model = model; saveCfg(); },
     })) },
+    { label: `Permissões liberadas (${permissions.size})…`, click: () => { setOpen(true); send({ type: 'config' }); } },
     { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
     { type: 'separator' },
     { label: 'Fechar o 2M Listen', click: () => { if (session) session.stop(); app.quit(); } },
@@ -293,6 +304,7 @@ const actions = {
 function init(d) {
   deps = d;
   loadCfg();
+  permissions = new Permissions(path.join(app.getPath('userData'), 'assistente-permissoes.json'));
   recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;

@@ -213,6 +213,7 @@ static class Desktop {
       case "windows": return Windows(avoid);
       case "list": return List(avoid, I(m, "limit", 1200));
       case "front": return About(Front(avoid));
+      case "detail": return Detail(System.Windows.Forms.Screen.FromPoint(new Point(x, y)).Bounds);
       case "still": return Still(avoid, I(m, "reset") != 0);
       case "activate": return new Dict { { "active", Activate((IntPtr)L(m, "hwnd")) } };
       case "move": case "click": case "scroll": case "drag":
@@ -349,16 +350,17 @@ static class Desktop {
   static Dict List(long avoid, int limit) {
     IntPtr fg = Front(avoid);
     var r = About(fg);
-    r["els"] = new List<Dict>(); r["texts"] = new List<string>(); r["more"] = 0; r["complete"] = false;
+    r["els"] = new List<Dict>(); r["texts"] = new List<string>(); r["textAt"] = new List<int[]>(); r["more"] = 0; r["complete"] = false;
     if (fg == IntPtr.Zero) return r;
-    var texts = new List<string>();
-    var t = Task.Run(() => Controls(fg, texts));
-    try { if (t.Wait(limit)) { r["texts"] = texts; r["more"] = Math.Max(0, t.Result.Count - MaxControls); r["els"] = t.Result.GetRange(0, Math.Min(MaxControls, t.Result.Count)); r["complete"] = true; } } catch { }
+    var texts = new List<string>(); var at = new Dictionary<string, int[]>();
+    var t = Task.Run(() => Controls(fg, texts, at));
+    try { if (t.Wait(limit)) { r["texts"] = texts; r["textAt"] = texts.ConvertAll(s => at[s]); r["more"] = Math.Max(0, t.Result.Count - MaxControls); r["els"] = t.Result.GetRange(0, Math.Min(MaxControls, t.Result.Count)); r["complete"] = true; } } catch { }
     return r;
   }
 
-  // texts recebe os avisos e rótulos visíveis que não são o nome de um controle (“Dados recebidos”, “Campo obrigatório”)
-  static List<Dict> Controls(IntPtr fg, List<string> texts) {
+  // texts recebe os avisos e rótulos visíveis que não são o nome de um controle (“Dados recebidos”, “Campo obrigatório”);
+  // at, onde cada um está: x e y do centro, largura e altura, ou null se o mesmo texto aparece mais de uma vez
+  static List<Dict> Controls(IntPtr fg, List<string> texts, Dictionary<string, int[]> at) {
     var said = new List<string>(); var names = new HashSet<string>();
     // menus e listas suspensas são janelas à parte do mesmo programa, por cima da principal
     var roots = new List<IntPtr>(); uint pid = Pid(fg);
@@ -380,7 +382,12 @@ static class Desktop {
         if (b.IsEmpty || b.Width < 1 || b.Height < 1) continue;
         int x = (int)(b.X + b.Width / 2), y = (int)(b.Y + b.Height / 2);
         if (x < w.left || x >= w.right || y < w.top || y >= w.bottom) continue;
-        if (c.ControlType == ControlType.Text) { var s = Clean(c.Name, 100); if (s.Length > 1 && !said.Contains(s) && said.Count < 200) said.Add(s); continue; }
+        if (c.ControlType == ControlType.Text) { 
+          var s = Clean(c.Name, 100);
+          if (at.ContainsKey(s)) at[s] = null;
+          else if (s.Length > 1 && said.Count < 200) { said.Add(s); at[s] = new[] { x, y, (int)b.Width, (int)b.Height }; }
+          continue;
+        }
         names.Add(Clean(c.Name, 100));
         var d = new Dict { { "hwnd", (long)root }, { "name", Clean(c.Name, 100) }, { "type", Kind(c.ControlType) }, { "x", x }, { "y", y },
           { "w", (int)b.Width }, { "h", (int)b.Height } };
@@ -401,8 +408,8 @@ static class Desktop {
   // ---- a tela ainda está mudando? Compara miniaturas do monitor em uso; cursor de texto piscando não conta.
   const int GridW = 320, GridH = 180, GridTolerance = 12;
   static byte[] gridBase, gridLast;
-  static byte[] Grid(IntPtr h) {
-    var b = System.Windows.Forms.Screen.FromHandle(h).Bounds;
+  static byte[] Grid(IntPtr h) { return Grid(System.Windows.Forms.Screen.FromHandle(h).Bounds); }
+  static byte[] Grid(Rectangle b) {
     using (var bmp = new Bitmap(GridW, GridH, PixelFormat.Format32bppRgb)) {
       using (var g = Graphics.FromImage(bmp)) {
         IntPtr dst = g.GetHdc(), src = Native.GetDC(IntPtr.Zero);
@@ -428,6 +435,23 @@ static class Desktop {
     var r = new Dict { { "changed", Differs(gridBase, now) }, { "moving", Differs(gridLast, now) } };
     gridLast = now;
     return r;
+  }
+
+  // Onde há conteúdo no monitor: um algarismo por quadradinho, de 0 (liso) a 9 (texto, ícones), pela diferença entre o ponto mais claro e o mais escuro.
+  const int Cell = 5;
+  static Dict Detail(Rectangle b) {
+    var px = Grid(b);
+    int cols = GridW / Cell, rows = GridH / Cell;
+    var cells = new StringBuilder(cols * rows);
+    for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++) {
+      int min = 255, max = 0;
+      for (int y = r * Cell; y < (r + 1) * Cell; y++) for (int x = c * Cell; x < (c + 1) * Cell; x++) {
+        int i = (y * GridW + x) * 4, v = (px[i] * 11 + px[i + 1] * 59 + px[i + 2] * 30) / 100;
+        min = Math.Min(min, v); max = Math.Max(max, v);
+      }
+      cells.Append((char)('0' + Math.Min(9, (max - min) / 16)));
+    }
+    return new Dict { { "cols", cols }, { "rows", rows }, { "cells", cells.ToString() } };
   }
 
   // O que há no ponto (ou com o foco): é o que decide se a ação precisa de confirmação.

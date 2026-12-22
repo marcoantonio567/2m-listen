@@ -35,7 +35,11 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - O esforço “ultra” fica de fora: ele delega a outros agentes, que agiriam sem passar pelas suas confirmações.
 - **Só funciona em sessão**: antes de iniciar, nada ouve nem captura. O ponto no ícone indica o estado.
   A sessão também acaba depois de 10 minutos sem uso.
-- **Legenda**: o que o assistente tem a dizer, o que ele está ouvindo e o que está fazendo aparece embaixo, no centro da tela em que está o mouse, por cima dos programas e sem tirar o foco deles. Se o mouse já estiver ali, ela aparece em cima.
+- **Legenda**: o que o assistente tem a dizer, o que ele está ouvindo e o que está fazendo aparece por cima dos programas, sem tirar o foco deles e sempre inteiro dentro da tela.
+  - **Sobre um elemento** (“onde fica o botão de exportar?”, um campo que falta preencher, um erro): aparece ao lado dele, sem cobri-lo. O app confere se ele ainda está na tela; se não achar, ou se houver dois iguais, a mensagem aparece como as outras.
+  - **Nas outras mensagens**: fica onde tapa menos conteúdo, no monitor em que está o mouse; com tudo livre, embaixo, no centro. Evita o mouse e o ponto em que o assistente acabou de agir, e sai da frente quando ele vai agir debaixo dela.
+  - Fora da sessão o app não olha a tela: os avisos aparecem embaixo, no centro, ou em outro canto se o mouse estiver ali.
+
   A mensagem some sozinha depois do tempo de leitura (com o mouse em cima, espera) ou no **×**. Perguntas ficam até você responder ou dispensar. A conversa completa fica no painel, em **Conversa**.
 - **Bloco de Notas, para textos compridos**: uma lista, um resumo ou um rascunho que você pediu abre lá, onde dá para rolar, copiar e usar o leitor de tela. Se uma resposta não couber na legenda, use **Ler no Bloco de Notas** ou diga “mostre a resposta no bloco de notas”.
   Ele não é usado para tudo porque toma o foco do programa em uso. Os 20 últimos textos ficam em `assistente-textos`; para guardar um, use **Salvar como**.
@@ -46,7 +50,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - **Cursor do assistente**: uma seta laranja, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com um anel. É só um desenho: não recebe cliques e não aparece nas capturas.
 - **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece na legenda (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até a legenda, o assistente espera você clicar.
-- **Confirmação**: aparece num cartão no centro da tela e some quando você responde. Quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
+- **Confirmação**: aparece num cartão, onde tapa menos conteúdo e sem cobrir o ponto da ação quando há espaço, e some quando você responde. Quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
   - **Pelo teclado**: **Ctrl+Alt+O**, ou um clique na confirmação, a ativa (a borda muda de cor); aí **Enter** permite uma vez e **Esc** recusa. Ela não toma o foco ao aparecer, então um Enter dado em outro programa ou num campo do painel não permite nada. A própria IA não consegue clicar nem digitar nela.
   - **Permitir uma vez / Permitir tudo**: vale para o que está na lista, naquela tarefa.
   - **Permitir sempre**: não pergunta mais para aquele tipo de ação. O que fica liberado aparece em cada item: arquivos de uma pasta (sem as subpastas), consultas do PowerShell que só leem, um comando exato, uma ferramenta de um conector, um programa ou um botão num programa.
@@ -94,7 +98,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - Botão direito no ícone: começar a ouvir, interromper, ligar e desligar o microfone, escolher a IA, o modelo e o esforço, ver os comandos lembrados e as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
 ## Dados e privacidade
-Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
+Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas. Para escolher onde a legenda aparece, o app também mede quanto conteúdo há em cada parte da tela; isso não é guardado nem enviado.
 
 Tudo fica em `%APPDATA%\2M Listen`:
 - `assistente.json`: IA, modelo de cada uma, esforço e última lista de modelos do Codex, toques ligados ou não e posição do botão.
@@ -118,10 +122,10 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache 2.0), com o idioma fixo em `LANGUAGE`.
 - `vendor/` e `scripts/voz.js`: uma DLL oficial da sherpa-onnx mais nova que a do npm, necessária para esse modelo e posta no lugar pelo `npm install`. Saem quando houver uma versão nova no npm. `assistant/pt.js`: erros em inglês viram avisos em português.
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.
-- `assistant/offer.js`: separa o resultado da sugestão de próximo passo e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
+- `assistant/offer.js`: separa o resultado da sugestão de próximo passo e do elemento apontado (`[apontar]`) e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/approve-keys.js`: Enter e Esc na confirmação. `assistant/cursor.js`: a seta na tela.
 - `assistant/update.js`: compara as versões e atualiza a pasta (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
 - **Publicar uma versão**: aumente o número com `npm version minor --no-git-tag-version` (ou `patch`), faça o commit e o push na `main`. Sem número novo, ninguém é avisado.
-- `assistant/messages.js`: o que aparece na legenda, por quanto tempo e onde. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações. `assistant/notes.js`: o Bloco de Notas.
+- `assistant/messages.js`: o que aparece na legenda e por quanto tempo. `assistant/place.js`: onde ela, a pergunta e a confirmação aparecem. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações. `assistant/notes.js`: o Bloco de Notas.
 - `npm test` roda os testes. `npm run telas` abre as janelas de verdade, com a IA e o microfone simulados, e confere cada uma.

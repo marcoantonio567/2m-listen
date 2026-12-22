@@ -1,7 +1,6 @@
 // O que o assistente mostra na tela, por cima dos programas e só enquanto é útil: a legenda (respostas, avisos e o que ele está ouvindo ou fazendo),
-// a pergunta e a confirmação. Aqui ficam só as regras (testadas em test/messages.test.js); as janelas são criadas em index.js.
+// a pergunta e a confirmação. Aqui ficam só as regras (testadas em test/messages.test.js); onde cada uma aparece é com o place.js, e as janelas são do index.js.
 const MAX = 3;           // mais que isso vira parede de texto; o resto fica na conversa
-const GAP = 8, EDGE = 28; // entre as janelas, e entre elas e a borda da tela
 
 // o que, do que acontece na sessão, é o assistente falando com o usuário
 function fromEvent(ev) {
@@ -43,21 +42,4 @@ class Messages {
   tick(ms) { for (const m of this.items) m.left -= ms; this.keep(m => m.left > 0); }
 }
 
-// Onde a legenda aparece: embaixo, no centro, como a de um filme; em cima se o mouse está justamente ali.
-// Decide-se uma vez, quando ela surge: não pula de lugar enquanto está na tela.
-const onTop = (p, area) => p.y > area.y + area.height - 200 && Math.abs(p.x - (area.x + area.width / 2)) < 300;
-// Empilha as janelas a partir da borda, sem uma cobrir a outra: a primeira da lista é a que não se mexe quando as outras mudam.
-// sizes: { width, height } ou null (não está na tela). Devolve null para a que não coube.
-function stack(sizes, area, top = false) {
-  let at = EDGE;
-  return sizes.map((s) => {
-    if (!s) return null;
-    const height = Math.min(s.height, area.height - at - GAP), width = Math.min(s.width, area.width);
-    if (height < Math.min(40, s.height)) return null; // não sobrou espaço
-    const y = top ? area.y + at : area.y + area.height - at - height;
-    at += height + GAP;
-    return { x: Math.round(area.x + (area.width - width) / 2), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
-  });
-}
-
-module.exports = { Messages, fromEvent, live, onTop, stack };
+module.exports = { Messages, fromEvent, live };

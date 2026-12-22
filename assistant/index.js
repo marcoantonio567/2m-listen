@@ -5,7 +5,8 @@ const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Menu } = req
 const path = require('path');
 const fs = require('fs');
 const { Session } = require('./session');
-const { Messages, fromEvent, live, onTop, stack } = require('./messages');
+const { Messages, fromEvent, live } = require('./messages');
+const { choose, stay, over, has, grow, big } = require('./place');
 const { createCursor, protect } = require('./cursor');
 const { createTray } = require('./tray');
 const { Cues } = require('./cues');
@@ -82,32 +83,71 @@ function setFocusable(v, w = overlay) {
 let cardSize = null; // tamanho do cartão, medido pela página
 const card = () => !open && !!status.approval;
 
-// Onde tudo aparece: no monitor em que o mouse está quando a primeira janela surge. Fica lá até todas saírem.
-let spot = null;
-function area() {
-  if (!spot || ![overlay, msgWin, askWin].some(shown)) {
-    const p = screen.getCursorScreenPoint(), d = screen.getDisplayNearestPoint(p);
-    spot = { id: d.id, top: onTop(p, d.workArea) };
-  }
-  return (screen.getAllDisplays().find(d => d.id === spot.id) || screen.getPrimaryDisplay()).workArea;
+// Onde cada uma aparece (place.js): a legenda, ao lado do elemento de que fala; sem um, e as outras, onde tapam menos coisa, no monitor em que o
+// mouse está quando a primeira surge. O lugar é escolhido quando a janela surge e fica: a confirmação não sai debaixo do mouse porque a legenda mudou.
+// A legenda escolhe de novo a cada pedido, a cada mensagem e quando o assistente vai agir debaixo dela.
+let spot = null;                       // o monitor delas
+const places = {};                     // { card, ask, msg }: { id do monitor, place }
+let view = null, looking = null;       // o que há na tela, visto agora há pouco: { id, at, map }; e o monitor que está sendo olhado
+let attention = null, moveMsg = false; // onde o assistente agiu por último neste pedido; a legenda tem de escolher outro lugar
+const LOOK_MS = 250, FRESH_MS = 500;
+const displayOf = (id) => screen.getAllDisplays().find(d => d.id === id) || screen.getPrimaryDisplay();
+function here() {
+  if (!spot || ![overlay, msgWin, askWin].some(shown)) spot = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
+  return displayOf(spot).id;
+}
+// Quanto conteúdo há em cada parte do monitor. Só durante a sessão (fora dela o app não olha a tela) e sem sair do computador; se demorar, vai sem.
+function look(id) {
+  if (looking === id) return;
+  looking = id;
+  const b = displayOf(id).bounds;
+  desk('detail', screen.dipToScreenPoint({ x: b.x + Math.round(b.width / 2), y: b.y + Math.round(b.height / 2) }), LOOK_MS).then((r) => {
+    if (looking !== id) return;
+    looking = null;
+    view = { id, at: Date.now(), map: r?.cells ? { cols: r.cols, rows: r.rows, cells: r.cells, bounds: b } : null };
+    arrange();
+  });
+}
+// { x, y (centro), w, h } em pixels reais → retângulo na tela, como o Electron conta
+const toRect = (e) => screen.screenToDipRect(null, { x: Math.round(e.x - e.w / 2), y: Math.round(e.y - e.h / 2), width: Math.max(1, Math.round(e.w)), height: Math.max(1, Math.round(e.h)) });
+const tooBig = (r) => big(r, screen.getDisplayMatching(r).workArea);
+// o assistente vai agir aqui: a legenda sai de cima, a não ser que o usuário esteja com o mouse nela
+function attend(e) {
+  attention = toRect(e);
+  if (tooBig(attention)) attention = toRect({ ...e, w: 120, h: 60 }); // um documento inteiro: vale o ponto do clique
+  if (shown(msgWin) && over(msgWin.getBounds(), grow(attention, 4))) { moveMsg = true; arrange(); }
 }
 function arrange() {
   if (!overlay || overlay.isDestroyed()) return;
-  let a = area();
+  const others = [], mouse = screen.getCursorScreenPoint(), target = messages.items.findLast(m => m.target)?.target;
   if (open) {
-    const width = Math.min(PANEL.width, a.width - 16), height = Math.min(PANEL.height, a.height - 16);
-    put(overlay, { x: a.x + a.width - width - 8, y: a.y + a.height - height - 8, width, height }); // junto do relógio, de onde ele é aberto
-    a = { ...a, width: a.width - width - 16 };
+    const a = displayOf(here()).workArea, width = Math.min(PANEL.width, a.width - 16), height = Math.min(PANEL.height, a.height - 16);
+    others.push({ x: a.x + a.width - width - 8, y: a.y + a.height - height - 8, width, height }); // junto do relógio, de onde ele é aberto
+    put(overlay, others[0]);
   } else if (!card()) { cardSize = null; hide(overlay); }
-  // a confirmação e a pergunta encostam na borda: não saem do lugar, debaixo do mouse, quando a legenda muda
-  const [c, q, m] = stack([
-    card() && cardSize && { width: cardSize.width, height: Math.min(cardSize.height, Math.round(a.height * .7)) },
-    ask && askWin && askSize, (messages.items.length || line) && msgWin && msgSize,
-  ], a, spot.top);
-  if (c) put(overlay, c);
-  if (q) put(askWin, q); else hide(askWin);
-  if (msgSize && messages.items.length > 1 && (!m || m.height < msgSize.height)) return messages.dropOldest(); // a página mede de novo
-  if (m) put(msgWin, m); else hide(msgWin);
+  // nesta ordem: a confirmação não se mexe por causa da pergunta, nem ela por causa da legenda
+  for (const [name, w, size] of [['card', overlay, card() && cardSize], ['ask', askWin, ask && askSize], ['msg', msgWin, (messages.items.length || line) && msgSize]]) {
+    if (!size || !w) { delete places[name]; if (name !== 'card') hide(w); continue; }
+    const msg = name === 'msg', now = places[name];
+    if (msg && moveMsg && now && !target && shown(w) && has(w.getBounds(), mouse)) moveMsg = false; // o usuário está nela
+    const again = msg && moveMsg, id = msg && target ? screen.getDisplayMatching(target).id : now && !again ? now.id : here();
+    const area = displayOf(id).workArea, s = name === 'card' ? { ...size, height: Math.min(size.height, Math.round(area.height * .7)) } : size;
+    let r = now && now.id === id ? stay(now.place, s, area, others) : null;
+    if (!r || again) {
+      if (active() && !(view?.id === id && Date.now() - view.at < FRESH_MS)) { // olha a tela e volta aqui; até lá, fica onde está
+        look(id);
+        if (r) put(w, r);
+        if (shown(w)) others.push(w.getBounds());
+        continue;
+      }
+      const best = choose(s, area, { target: msg && target, attention, mouse, map: view?.id === id ? view.map : null, others });
+      if (msg) moveMsg = false;
+      if (msg && messages.items.length > 1 && (!best || best.rect.height < s.height)) return messages.dropOldest(); // a página mede de novo
+      if (!best) { delete places[name]; if (name !== 'card') hide(w); continue; }
+      places[name] = { id, place: best.place }; r = best.rect;
+    }
+    put(w, r); others.push(r);
+  }
 }
 
 // ---------------------------------------------------------------- painel: conversa e configurações
@@ -140,7 +180,7 @@ function listen() {
 
 // A confirmação ativada para responder pelo teclado: fica com o foco só até a resposta, e a janela em uso o recebe de volta antes de a tarefa seguir.
 let inUse = null; // promessa com a janela que estava em uso
-const desk = (op, args) => Promise.race([Promise.resolve().then(() => session.desk.call(op, args)), new Promise(r => setTimeout(r, 700))]).catch(() => null);
+const desk = (op, args, ms = 700) => Promise.race([Promise.resolve().then(() => session.desk.call(op, args)), new Promise(r => setTimeout(r, ms))]).catch(() => null);
 async function focusApproval() {
   setFocusable(true); // já: o Windows só deixa tomar o foco logo depois da tecla ou do clique
   inUse = desk('front', { avoid: handle(overlay) }); // sem contar as nossas, a da frente é a que estava em uso
@@ -215,13 +255,23 @@ function tickMessages() {
   }
   messages.tick(TICK);
 }
+let round = 0; // muda quando o que foi dito antes deixa de valer
+const LOCATE_MS = 1000;
 function announce(ev) {
-  if (ev.type === 'offerOver') return messages.keep(m => !m.offer); // o que está na tela é o que o “sim” aceita
-  if (ev.type === 'log' && ev.kind === 'usuario') return messages.clear(); // pedido novo: o que foi dito antes já passou
-  if (ev.type === 'stopped') messages.clear();
+  if (ev.type === 'offerOver') { round++; return messages.keep(m => !m.offer); } // o que está na tela é o que o “sim” aceita
+  if (ev.type === 'log' && ev.kind === 'usuario') { round++; attention = null; moveMsg = true; return messages.clear(); } // pedido novo: o que foi dito antes já passou
+  if (ev.type === 'stopped') { round++; attention = null; messages.clear(); }
   const m = fromEvent(ev);
-  if (m) messages.add(m);
+  if (m && ev.about) pointAt(m, ev.about); else if (m) say(m);
   if (ev.type === 'stopped') showUpdate();
+}
+function say(m) { moveMsg = true; view = null; messages.add(m); }
+// A mensagem fala de um elemento: confere onde ele está antes de mostrá-la, para ela já surgir ao lado dele. Se não achar, aparece como as outras.
+async function pointAt(m, about) {
+  const mine = round, at = await Promise.race([session.locate(about), new Promise(r => setTimeout(r, LOCATE_MS))]).catch(() => null);
+  if (mine !== round) return;
+  const target = at && toRect(at);
+  say(target && !tooBig(target) ? { ...m, target } : m);
 }
 const openNote = (title, text) => notes.show(title, text);
 // a legenda só pode isto; confirmações são só na janela principal
@@ -433,6 +483,7 @@ function startSession() {
         for (const w of [overlay, msgWin, askWin]) if (shown(w)) w.setIgnoreMouseEvents(on);
       },
       userAt: () => { const p = screen.getCursorScreenPoint(); return onWindows([p]) ? `${p.x},${p.y}` : ''; },
+      attend,
       owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd),
     },
     cursor,

@@ -213,3 +213,35 @@ test('volume: repete quantas vezes pedir, em qualquer janela', async () => {
   assert.strictEqual(m.ops().filter(o => o === 'keys').length, 3);
   m.s.stop();
 });
+test('resposta sobre um elemento: diz qual é, e só vale se ele ainda estiver na tela', async () => {
+  const { s, st, events } = make(), last = () => events.filter(e => e.type === 'reply').at(-1);
+  await s.say('onde fica o enviar?');
+  s.told('É o botão Enviar.\n[apontar] 3');
+  assert.strictEqual(last().text, 'É o botão Enviar.'); assert.strictEqual(last().about.name, 'Enviar');
+  assert.strictEqual((await s.locate(last().about)).y, 300);
+  st.els[2].y = 340; assert.strictEqual((await s.locate(last().about)).y, 340); // a página rolou
+  const [gone] = st.els.splice(2, 1); assert.strictEqual(await s.locate(last().about), null);
+  s.told('É este.\n[apontar] Enviar'); assert.deepStrictEqual(last().about, { ...last().about, name: 'Enviar' });
+  st.els.push(gone, { ...gone, y: 600 }); s.told('É este.\n[apontar] enviar'); assert.strictEqual(await s.locate({ name: 'enviar' }), null); // dois iguais: não adivinha
+  s.told('É este.\n[apontar] 99'); assert.strictEqual(last().about, undefined); assert.strictEqual(last().text, 'É este.');
+  s.told('Pronto.'); assert.strictEqual(last().about, undefined);
+  s.stop();
+});
+test('texto da tela que não é controle também dá para apontar', async () => {
+  const { s, events } = make({ over: { list: () => ({ hwnd: 7, title: 'Janela', process: 'app', els: [], texts: ['Reunião às 14h30', 'Total'], textAt: [[500, 60, 200, 18], null], complete: true }) } });
+  await s.say('que horas é a reunião?'); s.told('A reunião é às 14h30.\n[apontar] Reunião às 14h30');
+  assert.deepStrictEqual(await s.locate(events.filter(e => e.type === 'reply').at(-1).about), { x: 500, y: 60, w: 200, h: 18 });
+  assert.strictEqual(await s.locate({ name: 'Total' }), null); // aparece duas vezes
+  s.stop();
+});
+test('ponto da captura só vale na mesma janela; e a legenda fica sabendo onde a ação vai ser', async () => {
+  const seen = [], { s, st, events, claude } = make({ over: { shot: () => ({ jpg: 'x', w: 1000, h: 500, x: 0, y: 0, sw: 2000, sh: 1000, screens: 1, title: 'Janela' }) } });
+  s.d.overlay.attend = e => seen.push(e);
+  await s.say('clique em enviar'); await claude.act({ acao: 'clicar', alvo: 4 });
+  assert.deepStrictEqual(seen, [{ x: 100, y: 400, w: 80, h: 20 }]);
+  await s.runTool('ver_tela', {}); s.told('O erro é este.\n[apontar] 300,200');
+  const { about } = events.filter(e => e.type === 'reply').at(-1);
+  assert.deepStrictEqual([about.x, about.y], [600, 400]); assert.ok(await s.locate(about));
+  assert.strictEqual(await s.locate({ ...about, title: 'Outra' }), null);
+  s.stop();
+});

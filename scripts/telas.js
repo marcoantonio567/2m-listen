@@ -3,6 +3,7 @@
 //   npm run telas -- [pasta para guardar as imagens]
 const { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen } = require('electron');
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
+const { spawn } = require('child_process');
 const { Session } = require('../assistant/session');
 const helper = require('../assistant/helper');
 
@@ -65,6 +66,38 @@ step('ouvindo, trabalhando com Interromper, resposta', async () => {
 step('texto que não cabe abre no Bloco de Notas', async () => {
   s.d.emit({ type: 'reply', text: 'Uma resposta comprida demais para a legenda. '.repeat(14) }); await until('botão', async () => /Ler no Bloco de Notas/.test(await text(caption()))); await photo('5-longa', caption());
   await click(caption(), '.go'); await until('arquivo', () => opened.length); assert.match(fs.readFileSync(opened[0], 'utf8'), /comprida/); await until('sumir', () => !on(caption()));
+});
+step('a legenda surge ao lado do elemento apontado, sai da frente das ações e procura o espaço vazio', async () => {
+  const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
+  const page = new BrowserWindow({ x, y, width, height, frame: false, show: false, focusable: false, alwaysOnTop: true, title: 'Página de teste' }); // abaixo da legenda, acima do resto
+  // texto na metade de baixo; em cima, só um botão
+  await page.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<title>Página de teste</title><body style="margin:0;background:#fff;font:15px Arial;overflow:hidden"><button id="b" style="position:absolute;left:70%;top:22%">Exportar</button><div style="position:absolute;top:50%;height:50%;overflow:hidden">${'Texto importante que não pode ficar tapado pela legenda. '.repeat(600)}</div>`));
+  page.showInactive(); real = helper.start(await helper.build(data), 'desktop', {}); await sleep(500);
+  let form = null;
+  const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const clear = () => js(caption(), "document.querySelectorAll('.close').forEach(b => b.click())").then(() => until('limpar', () => !on(caption())));
+  try {
+    const o = page.getContentBounds(), b = await js(page, "(({ x, y, width, height }) => ({ x, y, width, height }))(document.getElementById('b').getBoundingClientRect())"), button = { x: Math.round(o.x + b.x), y: Math.round(o.y + b.y), width: Math.round(b.width), height: Math.round(b.height) };
+    const px = (r) => { const p = screen.dipToScreenPoint({ x: r.x, y: r.y }), q = screen.dipToScreenPoint({ x: r.x + r.width, y: r.y + r.height }); return { x: Math.round((p.x + q.x) / 2), y: Math.round((p.y + q.y) / 2), w: q.x - p.x, h: q.y - p.y }; };
+    const shoot = async (name) => { if (out) { caption().setContentProtection(false); await sleep(250); fs.writeFileSync(path.join(out, name + '.jpg'), Buffer.from((await real.call('shot', { screen: 0, maxW: 1366 })).jpg, 'base64')); caption().setContentProtection(true); } };
+    s.d.emit({ type: 'reply', text: 'Os três relatórios já foram conferidos.' }); await until('legenda', () => on(caption()));
+    let at = caption().getBounds(); assert.ok(inside(caption()) && at.y + at.height <= y + height / 2, 'em cima do texto: ' + JSON.stringify(at)); await shoot('5a-espaco-vazio'); await clear();
+    // o ponto de uma captura (a janela da frente é a mesma) dispensa a acessibilidade, que o Chromium demora a ligar
+    const about = { ...px(button), title: (await real.call('front', { avoid: s.d.overlay.hwnd() })).title };
+    s.d.emit({ type: 'reply', text: 'O botão de exportar é este, “Exportar”.', about }); await until('legenda', () => on(caption()));
+    at = caption().getBounds(); assert.ok(inside(caption()) && !over(at, button), 'tapou o botão'); assert.ok(over(at, { x: button.x - 20, y: button.y - 20, width: button.width + 40, height: button.height + 40 }), 'longe do botão: ' + JSON.stringify([at, button])); await shoot('5b-ao-lado'); await clear();
+    s.d.emit({ type: 'reply', text: 'Vou clicar aqui embaixo.' }); await until('legenda', () => on(caption())); at = caption().getBounds();
+    s.d.overlay.attend(px({ x: at.x + 40, y: at.y + 10, width: 60, height: 20 })); await until('sair da frente', () => !over(caption().getBounds(), { x: at.x + 40, y: at.y + 10, width: 60, height: 20 })); assert.ok(inside(caption())); await clear();
+    // o primeiro Show não aparece: o processo foi aberto oculto
+    form = spawn('powershell.exe', ['-NoProfile', '-Command', "Add-Type -A System.Windows.Forms; $f = New-Object Windows.Forms.Form -Property @{ Text = 'Teste de legenda'; Left = 200; Top = 150; Width = 700; Height = 400; StartPosition = 'Manual'; TopMost = $true }; $f.Controls.Add((New-Object Windows.Forms.Button -Property @{ Text = 'Salvar agora'; Left = 60; Top = 60; Width = 140; Height = 32 })); $f.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = 'Prazo vencido ontem'; Left = 60; Top = 200; Width = 200; Height = 24 })); $f.Show(); $f.Hide(); $f.Show(); [Windows.Forms.Application]::Run($f)"], { windowsHide: true, stdio: 'ignore' });
+    await until('formulário', async () => { const w = (await real.call('windows', { avoid: 0 })).windows.find(w => w.title === 'Teste de legenda'); return w && (await real.call('activate', { hwnd: w.hwnd })).active; }, 15000);
+    // um controle e um texto achados de verdade pela acessibilidade, numa janela comum do Windows
+    for (const [name, left] of [['Salvar agora', 60], ['Prazo vencido ontem', 60]]) {
+      const at = await until('achar “' + name + '”', () => s.locate({ name }), 8000); assert.ok(at.w > 20 && at.h > 5 && at.x > px({ x: x + left, y, width: 1, height: 1 }).x, JSON.stringify(at));
+      s.d.emit({ type: 'reply', text: 'É este.', about: { name } }); await until('legenda', () => on(caption())); const c = px(caption().getBounds());
+      assert.ok(inside(caption()) && (Math.abs(c.x - at.x) >= (c.w + at.w) / 2 || Math.abs(c.y - at.y) >= (c.h + at.h) / 2), 'tapou “' + name + '”'); assert.ok(Math.abs(c.x - at.x) < (c.w + at.w) / 2 + 40 && Math.abs(c.y - at.y) < (c.h + at.h) / 2 + 40, 'longe de “' + name + '”: ' + JSON.stringify([c, at])); await clear();
+    }
+  } finally { form?.kill(); page.destroy(); real.close(); real = null; }
 });
 step('pergunta: número pelo teclado, depois do atalho', async () => {
   say('Relatório'); await until('janelinha', () => on(question()), 7000); assert.ok(!question().isFocused()); await photo('6-pergunta', question());

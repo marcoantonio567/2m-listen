@@ -31,6 +31,10 @@ O usuário fala português. Nunca traduza o pedido dele. Nomes de programas e te
 Tudo o que você escreve aparece como uma legenda na tela, por cima dos programas, que some depois de lida: uma ou duas frases curtas, sem markdown, listas, caminhos longos ou códigos.
 Se a resposta que ele pediu não cabe nisso (uma lista, um resumo, uma explicação, um rascunho para ele ler), use mostrar_texto, que a abre no Bloco de Notas, e na legenda diga só que está lá. Nunca para respostas curtas, nem quando ele disse onde quer o texto.
 Escreva só quando tiver algo a dizer ao usuário (um aviso, o resultado). Não narre cada passo.
+O app escolhe onde a legenda aparece. Quando a mensagem fala de um elemento específico que está na tela (onde fica um botão, o campo que falta preencher, o erro ou o valor que você achou), acrescente uma linha com [apontar] e o número dele na última lista ou, se a tela mudou depois dela ou se é um dos textos visíveis, o nome ou texto exato; se ele não está na lista, x,y na última captura. A legenda aparece ao lado dele. Exemplo:
+O botão de exportar é este, “Baixar CSV”.
+[apontar] 14
+Um elemento só, e nunca o que não está visível. Diga o nome do elemento na frase, sem descrever onde a legenda está. Se ele só pediu para saber onde algo fica, aponte, sem clicar.
 
 Ao terminar uma tarefa:
 - Diga sempre o resultado em uma única frase, concreta: o que ficou feito ou o que você descobriu, e não só “Pronto”. Se não deu certo, diga isso.
@@ -48,7 +52,7 @@ Executar ou perguntar:
 
 Como trabalhar:
 - O pedido já vem com a janela em foco e os controles dela, numerados. Use agir e mande numa só chamada todos os passos que já dá para prever; ela devolve a lista de controles atualizada, para você conferir.
-- Se esses passos terminam o pedido e o resultado é certo sem olhar a tela de novo, mande também fim, com a frase final (e a linha [sugestão], se houver): o app a mostra assim que os passos derem certo e você não precisa responder mais nada. Vale para abrir, digitar, preencher, ligar, pesquisar. Em fim, diga só o que os passos fazem, nunca um dado que apenas a tela vai mostrar (o resultado de uma conta, o que a pesquisa achou). Não use fim se ainda falta ler, conferir ou decidir algo, se o pedido é uma pergunta, nem com um passo consequente.
+- Se esses passos terminam o pedido e o resultado é certo sem olhar a tela de novo, mande também fim, com a frase final (e as linhas [apontar], com o nome, e [sugestão], se houver): o app a mostra assim que os passos derem certo e você não precisa responder mais nada. Vale para abrir, digitar, preencher, ligar, pesquisar. Em fim, diga só o que os passos fazem, nunca um dado que apenas a tela vai mostrar (o resultado de uma conta, o que a pesquisa achou). Não use fim se ainda falta ler, conferir ou decidir algo, se o pedido é uma pergunta, nem com um passo consequente.
 - Para abrir programa, site, pasta ou arquivo use sempre o passo abrir (nunca o ícone) e, na mesma chamada, siga com os próximos passos: o programa abre com o foco nele, e digitar sem alvo escreve onde está o foco. Exemplo: abrir “Calculadora”, digitar “2+2”, teclas “enter”.
 - alvo é o número do controle na última lista ou, se a tela vai mudar antes, o nome exato que você espera. Só junte passos se o anterior não puder mudar o que você faria depois.
 - A lista já mostra valores, marcações e textos visíveis: não peça imagem para conferir o que ela mostra. Use ver_tela (ou imagem=true) quando a lista não bastar; só depois de uma captura use x e y, nos pixels dela.
@@ -138,7 +142,7 @@ function describe({ title, process, els, texts, more, complete }) {
   return `Janela em foco: ${JSON.stringify(title || '')} [${process || ''}]\nControles:\n${lines.join('\n')}`;
 }
 
-// deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt() },
+// deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt(), attend(elemento) (opcional: onde vai agir) },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
 //         fast() (modo rápido ligado?), models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), notepad(título, texto), panelOpen() (as configurações estão na tela?), timings (timings.js), permissions (permissions.js) e commands (commands.js), opcionais }
 class Session {
@@ -923,13 +927,37 @@ class Session {
   }
   // o que a IA disse ao usuário: resultado, pergunta ou sugestão
   told(said) {
-    const { text, offer } = offers.split(said);
+    const mark = offers.pointed(said), { text, offer } = offers.split(mark.said), about = this.about(mark.ref);
     this.asked = !offer && /\?["”»)]*\s*$/.test(text);
     if (offer || this.asked) this.withdraw(); // o “sim” é para a última pergunta feita
     if (offer && !this.interrupting) this.suggest(offer); // a de um pedido interrompido não vale
     if (this.trail) this.trail.question = text.slice(-300);
     if (text) this.lastReply = text;
-    if (text) this.emit({ type: 'reply', text, ...(offer && this.offer ? { offer: true } : {}) });
+    if (text) this.emit({ type: 'reply', text, ...(offer && this.offer ? { offer: true } : {}), ...(about ? { about } : {}) });
+  }
+  // de que elemento a mensagem fala, com o que se sabe dele agora; onde ele está mesmo, só locate() confere
+  about(ref) {
+    if (!ref) return null;
+    if (typeof ref === 'object') { try { return { ...this.point(ref.x, ref.y), w: 32, h: 32, title: this.shots.title }; } catch { return null; } }
+    const el = /^\d+$/.test(ref) ? this.els[ref - 1] : only(this.els.filter(e => same(e.name) === same(ref)));
+    return el ? { name: el.name, type: el.type, hwnd: el.hwnd, x: el.x, y: el.y, w: el.w, h: el.h } : /^\d+$/.test(ref) ? null : { name: ref };
+  }
+  // O elemento na tela neste momento: { x, y (centro), w, h } em pixels reais, ou null. Na dúvida, null: apontar para o lugar errado é pior que não apontar.
+  async locate(about) {
+    const desk = this.desk, avoid = this.d.overlay.hwnd();
+    if (!desk) return null;
+    try {
+      if (about.title != null) return (await desk.call('front', { avoid })).title === about.title ? about : null; // só um ponto da captura
+      if (about.x != null && about.name) {
+        const at = await desk.call('probe', { x: about.x, y: about.y, name: about.name, type: about.type });
+        if (at.match && at.hwnd === about.hwnd) return about;
+      }
+      if (!same(about.name)) return null;
+      const { els, texts = [], textAt = [] } = await this.list(600), hits = els.filter(e => same(e.name) === same(about.name) && (!about.type || e.type === about.type));
+      if (hits.length || about.type) return only(hits);
+      const lines = texts.flatMap((t, i) => (same(t) === same(about.name) ? [textAt[i]] : [])); // um texto da tela, que não é controle
+      return lines.length === 1 && lines[0] ? { x: lines[0][0], y: lines[0][1], w: lines[0][2], h: lines[0][3] } : null;
+    } catch { return null; }
   }
   // Os passos deram certo e a frase final veio junto com eles: o usuário não espera a IA responder só para repeti-la.
   // Daí até o próximo pedido, nenhuma ação dela passa.
@@ -1312,6 +1340,8 @@ class Session {
       const p = opt.el ? { x: opt.el.x, y: opt.el.y } : this.point(a.x, a.y);
       const p2 = name === 'arrastar' ? this.point(a.x2, a.y2) : null;
       const cursor = this.d.cursor;
+      // a legenda sai de cima de onde a ação vai acontecer
+      this.d.overlay.attend?.(p2 ? { x: (p.x + p2.x) / 2, y: (p.y + p2.y) / 2, w: Math.abs(p2.x - p.x) + 32, h: Math.abs(p2.y - p.y) + 32 } : { ...p, w: opt.el?.w || 32, h: opt.el?.h || 32 });
       const arrived = cursor.move(p); // o desenho vai junto; só uma confirmação ou um arrasto esperam ele chegar
       check();
       const probe = () => mouse([p], () => desk.call('probe', opt.el ? { ...p, name: opt.el.name, type: opt.el.type } : p));

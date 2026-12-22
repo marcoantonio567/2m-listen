@@ -1,7 +1,7 @@
 // O resultado em uma frase e o próximo passo sugerido: só anda com um “sim”, e o “sim” nunca vale como confirmação.
 const test = require('node:test');
 const assert = require('node:assert');
-const { split, reply } = require('../assistant/offer');
+const { split, pointed, reply } = require('../assistant/offer');
 const { Session } = require('../assistant/session');
 const { Commands } = require('../assistant/commands');
 const { Messages, fromEvent } = require('../assistant/messages');
@@ -27,6 +27,14 @@ function make({ offerMs, commands, process = 'excel' } = {}) {
   return m;
 }
 
+test('o elemento apontado sai do texto, em qualquer linha e forma', () => {
+  assert.deepStrictEqual(pointed('É este.\n[apontar] 14'), { said: 'É este.', ref: '14' });
+  assert.deepStrictEqual(pointed('[Apontar]: “Baixar CSV”\nÉ este.'), { said: 'É este.', ref: 'Baixar CSV' });
+  assert.deepStrictEqual(pointed('O erro está aqui. [apontar] 640, 300'), { said: 'O erro está aqui.', ref: { x: 640, y: 300 } });
+  assert.deepStrictEqual(pointed('Pronto.'), { said: 'Pronto.', ref: '' }); assert.deepStrictEqual(pointed('Pronto.\n[apontar]'), { said: 'Pronto.', ref: '' });
+  const p = pointed('Preenchi o nome.\n[apontar] Nome\n[sugestão] enviar o formulário');
+  assert.strictEqual(p.ref, 'Nome'); assert.deepStrictEqual(split(p.said), { text: 'Preenchi o nome. Posso enviar o formulário?', offer: 'enviar o formulário' });
+});
 test('separa o resultado da sugestão e a mostra como pergunta', () => {
   assert.deepStrictEqual(split(DONE), { text: 'Abri a planilha de vendas. Posso ordenar a planilha de vendas por data?', offer: 'ordenar a planilha de vendas por data' });
   assert.deepStrictEqual(split('Feito.\n[Sugestao]: Posso enviar o resumo?'), { text: 'Feito. Posso enviar o resumo?', offer: 'enviar o resumo' });

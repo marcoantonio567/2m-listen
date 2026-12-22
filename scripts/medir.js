@@ -78,6 +78,8 @@ const TASKS = {
   j: ['Preencha a cidade no cadastro', (st) => once(st) && !!value(st, 'Cidade')],
   k: ['Abra o cadastro da Maria', (st) => st.clicked.join() === 'Maria Lima'],
   l: ['Me dê uma lista de quinze ideias de nomes para uma fazenda', (st, said) => st.notes.length === 1 && st.notes[0].split('\n').length >= 15 && said.length < 250],
+  // a legenda tem de aparecer ao lado do botão, sem ninguém clicar nele
+  m: ['Onde fica o botão de cancelar?', (st) => st.about?.name === 'Cancelar' && !st.clicked.length],
 };
 const DOUBT = 'ij', once = (st) => st.asks.length === 1 && [2, 3].includes(st.asks[0].options.length);
 
@@ -92,7 +94,7 @@ async function main() {
     overlay: { hwnd: () => 1, passThrough() {}, owns: () => false, userAt: () => '' }, cursor: { move: async () => {}, drag() {}, effect() {} },
     notepad: async (title, text) => { world.st.notes.push(text); }, resolve: (t) => world.resolve(t), timings: { begin: (i) => new Request(i), save: (r, fim) => { last = r.end(fim); } },
     emit: (ev) => {
-      if (ev.type === 'reply') said += ev.text + '\n';
+      if (ev.type === 'reply') { said += ev.text + (ev.about ? ` [ao lado de ${ev.about.name || 'um ponto'}]` : '') + '\n'; world.st.about = ev.about; }
       if (ev.type === 'log' && (ev.kind === 'erro' || has('ver'))) console.error('   ', ev.text);
       if (ev.type === 'stopped' && !over) { console.error('   sessão encerrada:', ev.reason); process.exitCode = 1; wake?.(); }
       if (ev.type === 'ask' && ev.ask) { said += `Pergunta: ${ev.ask.question} (${ev.ask.options.join(' | ')})\n`; world.st.asks.push(ev.ask); setTimeout(() => session.answerAsk(ev.ask.id, doubt ? { option: 0 } : null), 0); } // se o pedido está claro, perguntar conta como erro

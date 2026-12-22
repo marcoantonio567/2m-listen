@@ -3,27 +3,30 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { Session, TOOLS } = require('../assistant/session');
 const { Codex, ARGS, lockApps, appTool } = require('../assistant/codex');
+const { Models } = require('../assistant/models');
 
 const open = [];
 test.afterEach(() => { for (const s of open.splice(0)) s.stop(); }); // sessão aberta segura o processo dos testes
 const tick = (ms = 10) => new Promise(r => setTimeout(r, ms));
+const model = (id, efforts, more) => ({ id, model: id, displayName: id.toUpperCase(), description: 'x', hidden: false, isDefault: false, defaultReasoningEffort: 'medium', supportedReasoningEfforts: efforts.map(e => ({ reasoningEffort: e, description: 'd' })), ...more });
 // answers: o que o Codex de mentira responde a cada método (o padrão é responder na hora)
-async function make(answers = {}, config = {}) {
+async function make(answers = {}, config = {}, cfg = {}) {
+  const rows = [], models = new Models({ cfg, runs: { save: r => rows.push(r), list: () => [...rows].reverse(), clear: () => rows.splice(0) } });
   const sent = [], events = [], saved = [];
-  const s = new Session({ engine: 'codex', workDir: 'C:\\trabalho', overlay: { hwnd: () => 99, passThrough() {}, owns: () => false, userAt: () => '' },
+  const s = new Session({ engine: 'codex', models, workDir: 'C:\\trabalho', overlay: { hwnd: () => 99, passThrough() {}, owns: () => false, userAt: () => '' },
     cursor: { move: async () => {}, drag() {}, effect() {} }, emit: e => events.push(e), recipes: { list: [], find: () => null, save: (...a) => saved.push(a) } });
   open.push(s);
   s.run = {}; s.state = 'iniciando'; s.proc = { exitCode: 0 };
   s.desk = { close() {}, call: async (op) => (op === 'list' ? { hwnd: 7, process: 'app', title: 'Loja', els: ['A', 'B', 'C'].map(name => ({ name, type: 'Edit' })), complete: true } : { jpg: 'x', w: 1, h: 1, screens: 1 }) };
   let turns = 0;
-  const reply = { 'account/read': () => ({ account: { type: 'chatgpt' }, requiresOpenaiAuth: true }), 'config/read': () => ({ config }), 'thread/start': () => ({ thread: { id: 'T' } }),
-    'model/list': () => ({ data: [{ model: 'm1', displayName: 'M1' }, { model: 'm2', displayName: 'M2', hidden: true }] }), 'turn/start': () => ({ turn: { id: 't' + (++turns) } }), ...answers };
-  const link = s.link = new Codex({ system: 'S', tools: TOOLS, workDir: 'C:\\trabalho', env: process.env, emit: m => s.onMessage(m), send: (m) => {
+  const reply = { 'account/read': () => ({ account: { type: 'chatgpt' }, requiresOpenaiAuth: true }), 'config/read': () => ({ config }), 'thread/start': () => ({ thread: { id: 'T' }, model: 'm1', modelProvider: 'openai', reasoningEffort: null }),
+    'model/list': () => ({ data: [model('m1', ['low', 'medium', 'high', 'ultra'], { isDefault: true }), model('m2', ['medium', 'high']), model('m3', ['low'], { hidden: true })], nextCursor: null }), 'turn/start': () => ({ turn: { id: 't' + (++turns) } }), ...answers };
+  const link = s.link = new Codex({ system: 'S', tools: TOOLS, models, workDir: 'C:\\trabalho', env: process.env, emit: m => s.onMessage(m), send: (m) => {
     sent.push(m);
     if (m.method && m.id != null) queueMicrotask(() => { try { link.receive({ id: m.id, result: reply[m.method] ? reply[m.method](m.params) : {} }); if (m.method === 'turn/start') note('turn/started', { turn: { id: 't' + turns } }); } catch (e) { link.receive({ id: m.id, error: { message: e.message } }); } });
   } });
   const note = (method, more, turn = 't' + turns) => link.receive({ method, params: { threadId: 'T', turnId: turn, ...more } });
-  const h = { s, link, sent, events, saved, note, got: (id) => sent.find(m => m.id === id && !m.method)?.result, of: (method) => sent.filter(m => m.method === method),
+  const h = { s, link, sent, events, saved, rows, models, cfg, note, got: (id) => sent.find(m => m.id === id && !m.method)?.result, of: (method) => sent.filter(m => m.method === method),
     ask: (id, method, params) => link.receive({ id, method, params: { threadId: 'T', turnId: 't' + turns, ...params } }),
     tool: (id, tool, args) => h.ask(id, 'item/tool/call', { callId: 'c' + id, tool, arguments: args }),
     item: (item) => note('item/started', { item }), says: (text) => note('item/completed', { item: { type: 'agentMessage', id: 'a', text } }),
@@ -44,8 +47,7 @@ test('abre a conversa sem terminal, sem os servidores MCP do usuário e com os c
   assert.strictEqual(p.config.apps._default.default_tools_approval_mode, 'prompt');
   assert.deepStrictEqual(p.config.apps.k, { enabled: true, default_tools_approval_mode: 'prompt', approvals_reviewer: 'user', tools: { send: { approval_mode: 'prompt' } } });
   assert.deepStrictEqual(p.dynamicTools.map(t => t.name), [...TOOLS.map(t => t.name), 'Read', 'Write', 'Edit', 'PowerShell']);
-  await tick();
-  assert.deepStrictEqual(h.events.find(e => e.type === 'models').list, [['m1', 'M1']]);
+  assert.deepStrictEqual(h.cfg.codexCatalog.models.map(m => m.id), ['m1', 'm2']); // os ocultos ficam de fora
 });
 test('sem conta conectada: explica o que fazer', async () => {
   const h = await make({ 'account/read': () => ({ account: null, requiresOpenaiAuth: true }) });
@@ -148,4 +150,90 @@ test('nome do conector e configuração vazia', () => {
   assert.strictEqual(appTool(drive('google_drive.recent_documents', {})), 'mcp__codex_Google_Drive__recent_documents');
   assert.strictEqual(appTool({ server: 'codex_apps', tool: 'x', appContext: { appName: 'a__get_b' } }), 'mcp__codex_a_get_b__x');
   assert.deepStrictEqual(lockApps(null), { _default: { default_tools_approval_mode: 'prompt', approvals_reviewer: 'user' } });
+});
+
+// ------------------------------------------------------------ modelo e esforço
+const used = (h, i = -1) => { const p = h.of('turn/start').at(i).params; return [p.model, p.effort]; };
+const echo = (h, model, effort) => h.link.receive({ method: 'thread/settings/updated', params: { threadId: 'T', threadSettings: { model, effort } } });
+
+test('sem escolha: vai o padrão do Codex com esforço baixo, e a conversa abre sem modelo para saber qual é o padrão', async () => {
+  const h = await ready();
+  await h.s.say('um'); h.end();
+  assert.ok(!('model' in h.of('thread/start')[0].params));
+  assert.deepStrictEqual(used(h), ['m1', 'low']);
+  assert.deepStrictEqual([h.rows[0].modelo_solicitado, h.rows[0].esforco_solicitado, h.rows[0].origem_modelo, h.rows[0].status, h.rows[0].provedor], ['m1', 'low', 'padrao', 'ok', 'openai']);
+});
+test('a troca vale no próximo pedido da mesma sessão, não no que está em andamento; restaurar volta ao padrão', async () => {
+  const h = await ready();
+  await h.s.say('um');
+  assert.match(h.models.choose({ model: 'm2', effort: 'high' }).text, /próximo pedido; o que está em andamento/);
+  assert.deepStrictEqual([h.of('turn/start').length, used(h)], [1, ['m1', 'low']]);
+  assert.match(h.models.describe('codex'), /Solicitado: modelo M1.*No próximo pedido: modelo M2, esforço alto/);
+  h.end(); await h.s.say('dois'); h.end();
+  assert.deepStrictEqual([used(h), h.rows[0].modelo_solicitado, h.rows[1].modelo_solicitado, h.rows[1].origem_modelo], [['m2', 'high'], 'm1', 'm2', 'escolha']);
+  h.models.reset(); await h.s.say('três');
+  assert.deepStrictEqual([used(h), h.of('thread/start').length], [['m1', 'low'], 1]);
+});
+test('o eco da sessão não vale como confirmação', async () => {
+  const h = await ready();
+  h.models.choose({ model: 'm2', effort: 'high' });
+  await h.s.say('um'); echo(h, 'm2', 'high'); h.says('feito'); h.end();
+  const [r] = h.rows;
+  assert.deepStrictEqual([r.modelo_sessao, r.esforco_sessao, r.modelo_efetivo, r.esforco_efetivo, r.fonte, r.fallback], ['m2', 'high', null, null, null, false]);
+  assert.match(h.models.describe('codex'), /Confirmado pela sessão no último pedido: modelo não informado, esforço não informado\./);
+});
+test('fallback: o modelo de model/rerouted é o confirmado, com aviso; o esforço continua não informado', async () => {
+  const h = await ready();
+  await h.s.say('um');
+  h.note('model/rerouted', { fromModel: 'm1', toModel: 'm2', reason: 'highRiskCyberActivity' }, 'outro'); // de outro turno: não conta
+  assert.ok(!h.models.current.fallback);
+  h.note('model/rerouted', { fromModel: 'm1', toModel: 'm2', reason: 'highRiskCyberActivity' });
+  assert.match(h.events.find(e => e.kind === 'aviso').text, /trocou o modelo neste pedido: de M1 para M2/);
+  h.end();
+  const [r] = h.rows;
+  assert.deepStrictEqual([r.modelo_solicitado, r.modelo_efetivo, r.esforco_efetivo, r.fonte, r.fallback], ['m1', 'm2', null, 'model/rerouted', true]);
+  assert.match(h.models.describe('codex'), /modelo M2 \(o Codex trocou; o solicitado era M1\), esforço não informado/);
+  assert.ok(h.models.view('codex').swapped);
+  h.models.choose({ model: 'm2' }); assert.ok(!h.models.view('codex').swapped); // a troca foi do pedido anterior
+  h.models.reset(); await h.s.say('dois'); h.end();
+  assert.deepStrictEqual([h.rows[1].modelo_efetivo, h.rows[1].fallback], [null, false]); // vale só para aquele pedido
+});
+test('escolha que deixou de valer: usa o padrão, avisa uma vez e guarda a preferência', async () => {
+  const h = await ready({}, {}, { codexModel: 'velho', codexEffort: 'max' });
+  await h.s.say('um'); h.end(); await h.s.say('dois'); h.end();
+  assert.deepStrictEqual([used(h, 0), used(h, 1), h.cfg.codexModel, h.cfg.codexEffort], [['m1', 'low'], ['m1', 'low'], 'velho', 'max']);
+  const told = h.events.filter(e => e.kind === 'aviso').map(e => e.text);
+  assert.strictEqual(told.length, 2);
+  assert.match(told[0], /velho não está mais disponível.*M1/); assert.match(told[1], /M1 não aceita o esforço máximo/);
+  assert.deepStrictEqual([h.rows[0].modelo_solicitado, h.rows[0].origem_modelo, h.rows[0].origem_esforco], ['velho', 'substituido', 'substituido']);
+});
+test('sem a lista e sem metadados: a sessão funciona e nada é inventado', async () => {
+  const h = await ready({ 'model/list': () => { throw new Error('fora do ar'); }, 'thread/start': () => ({ thread: { id: 'T' } }) });
+  await h.s.say('qual modelo e esforço estou usando?');
+  assert.match(h.events.findLast(e => e.type === 'reply').text, /modelo não informado.*Confirmado: não informado/);
+  await h.s.say('um'); h.end();
+  assert.deepStrictEqual([used(h), h.rows[0].modelo_solicitado, h.rows[0].modelo_efetivo, h.rows[0].status], [[undefined, 'low'], null, null, 'ok']);
+});
+test('modelo ou esforço recusado pelo Codex: erro explicado e só o código no registro', async () => {
+  const h = await ready();
+  await h.s.say('um'); h.end('failed', { message: 'segredo do pedido', codexErrorInfo: 'modelNotFound' });
+  await h.s.say('dois'); h.end('failed', { message: "Invalid value: 'x'. Supported values are: 'none', 'low', 'high'.", codexErrorInfo: 'other' });
+  const errors = h.events.filter(e => e.kind === 'erro').map(e => e.text);
+  assert.match(errors[0], /não está disponível na sua conta/); assert.match(errors[1], /não aceitou o esforço/);
+  assert.deepStrictEqual(h.rows.map(r => [r.status, r.erro]), [['erro', 'modelNotFound'], ['erro', 'other']]);
+  assert.ok(!JSON.stringify(h.rows).includes('segredo'));
+});
+test('interrompido e encerrado no meio também são registrados, uma vez cada', async () => {
+  const h = await ready();
+  await h.s.say('um'); h.s.interrupt(); await tick(); h.end('interrupted'); await tick();
+  await h.s.say('dois'); h.s.stop(); await tick();
+  assert.deepStrictEqual(h.rows.map(r => r.status), ['interrompido', 'encerrado']);
+});
+test('pergunta por voz no meio da tarefa: o app responde sozinho e a tarefa continua', async () => {
+  const h = await ready();
+  await h.s.say('um');
+  const before = h.sent.length;
+  h.s.heardAll('Qual modelo e esforço estou usando?', Date.now()); await tick();
+  assert.match(h.events.findLast(e => e.type === 'reply').text, /^Codex\. Solicitado: modelo M1 \(padrão do Codex\), esforço baixo/);
+  assert.deepStrictEqual([h.sent.length, h.s.state], [before, 'trabalhando']); // nada foi enviado ao Codex
 });

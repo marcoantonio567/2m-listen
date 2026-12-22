@@ -80,11 +80,57 @@ function showApproval(a) {
   $('ap-yes').disabled = $('ap-always').disabled = true;
   setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
 }
+// ------------------------------------------------------------ configurações: modelo e esforço (models.js)
+const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
+const when = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+let asked = false; // já tentou buscar a lista sozinho nesta abertura do app
+function tell(r) { if (!r) return; $('mdl-msg').textContent = r.text; $('mdl-msg').classList.toggle('bad', !r.ok); }
+// troca os botões sem perder o foco do teclado
+function picks(box, list) {
+  const at = [...box.children].indexOf(document.activeElement);
+  box.replaceChildren(...list.map(({ label, text, on, off, choose }) => {
+    const b = el('button');
+    b.append(el('b', label), el('small', text)); b.setAttribute('aria-pressed', !!on); b.disabled = !!off;
+    b.onclick = async () => tell(await act('chooseModel', choose));
+    return b;
+  }));
+  if (at >= 0) box.children[at]?.focus();
+}
+async function loadModels() {
+  const v = await act('models');
+  $('using').textContent = v.line + (v.swapped ? ' · trocado no último pedido' : '');
+  if ($('config').hidden) return;
+  const r = v.report, seen = r.none ? 'não informado (nenhum pedido ainda)' : r.confirmed;
+  const rows = [['IA', r.ia], ['Solicitado', r.asked], r.later && ['Depois', r.later], ['Padrão', r.standard], v.engine === 'codex' && ['Na sessão', r.session], ['Confirmado', seen, r.fallback], ['Fonte', r.source || 'nenhum evento confirmou'], r.at && ['Pedido de', r.at]].filter(Boolean);
+  $('mdl-diag').replaceChildren(...rows.flatMap(([k, t, changed]) => [el('dt', k), el('dd', t, changed ? 'changed' : '')]));
+  $('mdl-diag-note').textContent = [...r.notes, v.engine === 'codex' ? '“Na sessão” é o que o Codex anotou do pedido; não prova qual modelo respondeu. Ele só avisa o modelo efetivo quando troca o que foi pedido, e não informa o esforço efetivo.' : 'O modelo confirmado vem em cada resposta do Claude; o esforço não é informado. A escolha abaixo vale quando a IA for o Codex.'].join(' ');
+  $('mdl-when').textContent = v.when;
+  picks($('mdl-profiles'), v.profiles.map(p => ({ label: p.label, text: p.ok || !v.at ? p.text : 'Este modelo não aceita este esforço.', on: p.on, off: !p.ok, choose: { effort: p.effort } })));
+  picks($('mdl-efforts'), [{ label: `Padrão (${v.standard.effort})`, text: 'O padrão do 2M Listen: em tarefas faladas, a demora pesa mais.', on: !v.choice.effort, choose: { effort: '' } }, ...v.efforts.map(e => ({ label: e.label[0].toUpperCase() + e.label.slice(1), text: e.description, on: v.choice.effort === e.id, choose: { effort: e.id } }))]);
+  $('mdl-ultra').textContent = v.ultra;
+  picks($('mdl-models'), [{ label: `Padrão do Codex (${v.standard.model})`, text: 'Acompanha o que o Codex indicar para a sua conta.', on: !v.choice.model, choose: { model: '' } },
+    ...v.models.map(m => ({ label: m.label, text: m.description + (m.retires ? ` Sai do ar em ${new Date(m.retires).toLocaleDateString('pt-BR')}.` : ''), on: v.choice.model === m.id, choose: { model: m.id } }))]);
+  $('mdl-at').textContent = v.at ? `Lista informada pelo Codex em ${when(v.at)}.` : 'A lista de modelos ainda não foi recebida.';
+  $('runs').firstElementChild.textContent = `Registro de execuções (${v.runs})`;
+  $('runs-clear').disabled = !v.runs;
+  $('runs-list').replaceChildren(...v.recent.map((x) => {
+    const li = el('li'), text = el('div', `${x.ia === 'codex' ? 'Codex' : 'Claude'} · ${x.asked}`);
+    text.append(el('small', `Confirmado: ${x.confirmed}${x.fallback ? ' (trocado)' : ''}`), el('small', `${when(x.em)} · ${(x.ms / 1000).toFixed(1).replace('.', ',')} s · ${x.status}`));
+    li.append(text);
+    return li;
+  }));
+  if (!v.at && !asked) { asked = true; refreshModels(); }
+}
+async function refreshModels() {
+  $('mdl-refresh').disabled = true; tell({ ok: true, text: 'Buscando a lista de modelos no Codex…' });
+  tell(await act('refreshModels'));
+  $('mdl-refresh').disabled = false;
+}
 // ------------------------------------------------------------ configurações: o que está sempre permitido
 function showConfig(on) {
   $('config').hidden = !on; $('log').hidden = on;
   $('btn-cfg').setAttribute('aria-pressed', on);
-  if (on) loadConfig();
+  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); loadModels(); loadConfig(); }
 }
 async function loadConfig() {
   const list = await act('permissions');
@@ -106,6 +152,7 @@ window.assistant.onEvent((ev) => {
   else if (ev.type === 'open') setOpen(ev.open);
   else if (ev.type === 'config') showConfig(true);
   else if (ev.type === 'engine') showEngine(ev.engine);
+  else if (ev.type === 'models') loadModels();
   else if (ev.type === 'permissions') { if (!$('config').hidden) loadConfig(); }
   else if (ev.type === 'log') add(ev.kind, ev.text);
   else if (ev.type === 'reply') add('resposta', ev.text);
@@ -148,6 +195,10 @@ $('ap-always').onclick = () => approval && act('approve', approval.id, 'sempre')
 $('ap-no').onclick = () => approval && act('approve', approval.id, 'nao');
 $('btn-cfg').onclick = () => showConfig($('config').hidden);
 $('cfg-back').onclick = () => showConfig(false);
+$('using').onclick = () => showConfig(true);
+$('mdl-refresh').onclick = refreshModels;
+$('mdl-reset').onclick = async () => tell(await act('resetModel'));
+$('runs-clear').onclick = async () => tell(await act('clearRuns'));
 $('cfg-all').onclick = async () => { await act('revokeAll'); loadConfig(); };
 $('text').addEventListener('pointerdown', () => act('focus'));
 $('text').addEventListener('keydown', (e) => {
@@ -179,4 +230,4 @@ draggable($('orb'), () => act('open', true));
 draggable($('head'));
 document.addEventListener('contextmenu', (e) => { e.preventDefault(); act('menu'); });
 
-act('ready').then((r) => { state = r.state; sounds = r.cfg.sounds; showEngine(r.cfg.engine); setOpen(r.open); render(); });
+act('ready').then((r) => { state = r.state; sounds = r.cfg.sounds; showEngine(r.cfg.engine); setOpen(r.open); render(); loadModels(); });

@@ -10,6 +10,9 @@ const { Cues } = require('./cues');
 const { Recipes } = require('./recipes');
 const { Timings } = require('./timings');
 const { Permissions } = require('./permissions');
+const { Models } = require('./models');
+const { Runs } = require('./runs');
+const { fetchModels } = require('./codex');
 
 const STOP_KEY = 'Control+Alt+P';
 const ENGINES = { claude: 'Claude', codex: 'Codex' };
@@ -22,9 +25,9 @@ function loadCfg() {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8')); } catch {}
   delete c.speak; // das versões que liam as respostas em voz alta
-  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexModels: [], sounds: true, ...c };
+  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, sounds: true, ...c };
   if (!Object.hasOwn(ENGINES, cfg.engine)) cfg.engine = 'claude';
-  if (!Array.isArray(cfg.codexModels)) cfg.codexModels = [];
+  delete cfg.codexModels; // lista antiga, sem os esforços: codexCatalog no lugar
 }
 function saveCfg() {
   fs.mkdirSync(path.dirname(CFG_FILE()), { recursive: true });
@@ -243,7 +246,7 @@ async function resolve(target) {
 }
 
 // ---------------------------------------------------------------- tarefas aprendidas e tempos
-let recipes = null, permissions = null;
+let recipes = null, permissions = null, models = null;
 function revoke(change) {
   // na memória já deixou de valer; se não gravar, voltaria ao reabrir o app: o usuário precisa saber
   try { change(); } catch (e) { send({ type: 'log', kind: 'erro', text: 'A permissão foi revogada só até fechar o app; não consegui salvar: ' + e.message }); }
@@ -258,21 +261,38 @@ function forgetRecipes() {
 function setEngine(engine) {
   if (!Object.hasOwn(ENGINES, engine)) return;
   cfg.engine = engine; saveCfg();
-  send({ type: 'engine', engine });
+  send({ type: 'engine', engine }); send({ type: 'models' });
 }
-// os modelos do Codex mudam com a conta: a lista vem dele, a cada sessão, e fica guardada para o menu
+const showConfig = () => { setOpen(true); send({ type: 'config' }); };
+// no Codex a escolha é de modelo e esforço, e vale já no próximo pedido (models.js)
 function modelMenu() {
-  const key = cfg.engine === 'codex' ? 'codexModel' : 'model', list = cfg.engine === 'codex' ? [['', 'Padrão do Codex'], ...cfg.codexModels] : MODELS;
-  const items = list.map(([model, label]) => ({ label, type: 'radio', checked: cfg[key] === model, click: () => { cfg[key] = model; saveCfg(); } }));
-  return list.length > 1 ? items : [...items, { type: 'separator' }, { label: 'Os outros aparecem depois da primeira sessão', enabled: false }];
+  if (cfg.engine !== 'codex') return [{ label: 'Modelo do Claude (vale na próxima sessão)', submenu: MODELS.map(([model, label]) => ({ label, type: 'radio', checked: cfg.model === model, click: () => { cfg.model = model; saveCfg(); send({ type: 'models' }); } })) }];
+  const v = models.view('codex'), pick = (change) => () => { const r = models.choose(change), ev = { type: 'log', kind: r.ok ? 'acao' : 'erro', text: r.text }; send(ev); announce(ev); };
+  const radio = (label, on, change) => ({ label, type: 'radio', checked: on, click: pick(change) });
+  return [
+    { label: 'Modelo do Codex (vale no próximo pedido)', submenu: [radio(`Padrão (${v.standard.model})`, !v.choice.model, { model: '' }), ...v.models.map(m => radio(m.label, v.choice.model === m.id, { model: m.id }))] },
+    { label: 'Esforço de raciocínio (vale no próximo pedido)', submenu: [radio(`Padrão (${v.standard.effort})`, !v.choice.effort, { effort: '' }), ...v.efforts.map(e => radio(e.label, v.choice.effort === e.id, { effort: e.id }))] },
+    { label: 'Modelo, esforço e diagnóstico…', click: showConfig },
+  ];
+}
+// a lista muda com a conta: vem do Codex a cada sessão e, no painel, quando se pede
+let listing = null;
+function refreshModels() {
+  const bin = deps.findBin('codex');
+  if (!bin) return Promise.resolve({ ok: false, text: 'Codex não encontrado. Instale-o e rode “codex login” para ver os modelos.' });
+  listing = listing || fetchModels({ bin, env: deps.cleanEnv(), workDir: path.join(app.getPath('userData'), 'assistente') })
+    .then(({ list, standard }) => { models.setCatalog(list, models.live?.standard || standard); return { ok: true, text: 'Lista de modelos atualizada.' }; }, e => ({ ok: false, text: 'Não consegui buscar a lista de modelos: ' + e.message }))
+    .finally(() => { listing = null; });
+  return listing;
 }
 
 // ---------------------------------------------------------------- sessão
 function startSession() {
   if (session && session.active) return;
   const cues = new Cues();
+  models.claude = cfg.engine === 'claude' ? cfg.model : null;
   session = new Session({
-    env: deps.cleanEnv(), engine: cfg.engine, bin: deps.findBin(cfg.engine), model: cfg.engine === 'codex' ? cfg.codexModel : cfg.model,
+    env: deps.cleanEnv(), engine: cfg.engine, bin: deps.findBin(cfg.engine), model: cfg.model, models,
     workDir: path.join(app.getPath('userData'), 'assistente'), // pasta vazia: nada fica liberado só por estar nela
     helperDir: path.join(app.getPath('userData'), 'assistente-bin'),
     voiceDir: path.join(app.getPath('userData'), 'assistente-voz'),
@@ -295,13 +315,13 @@ function startSession() {
     permissions,
     timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
-      if (ev.type === 'models') { cfg.codexModels = ev.list; return saveCfg(); }
       if (ev.type === 'status') {
         if (ev.approval && !open) setOpen(true);
         layout();
         if (ev.state !== 'trabalhando') cursor.hide(ev.state === 'parada' ? 0 : undefined);
       }
       if (ev.type === 'stopped') { globalShortcut.unregister(STOP_KEY); if (ev.reason && !open) setOpen(true); }
+      if (ev.type === 'stopped') { models.claude = null; send({ type: 'models' }); }
       if (ev.type === 'ask') showAsk(ev.ask);
       if (ev.type === 'stopped') closeAsk();
       send(ev);
@@ -324,6 +344,11 @@ const actions = {
   text: (t) => { setFocusable(false); if (session) session.say(String(t).slice(0, 8000)); },
   approve: (id, choice) => { if (session) session.answer(id, choice); send({ type: 'permissions' }); },
   permissions: () => permissions.list,
+  models: () => models.view(session?.active ? session.d.engine : cfg.engine),
+  chooseModel: (change) => models.choose(change && { ...(typeof change.model === 'string' ? { model: change.model } : {}), ...(typeof change.effort === 'string' ? { effort: change.effort } : {}) }),
+  resetModel: () => models.reset(),
+  refreshModels: () => refreshModels(),
+  clearRuns: () => { try { models.clearRuns(); return { ok: true, text: 'Registro de execuções apagado.' }; } catch (e) { return { ok: false, text: 'Não consegui apagar o registro: ' + e.message }; } },
   revoke: (key) => revoke(() => permissions.revoke(key)),
   revokeAll: () => revoke(() => permissions.clear()),
   sounds: (on) => { cfg.sounds = !!on; saveCfg(); if (on && session) session.cued(); }, // ao ligar, a janela toca uma amostra
@@ -340,8 +365,8 @@ const actions = {
   dragEnd: () => { if (drag) { drag = null; saveCfg(); } },
   menu: () => Menu.buildFromTemplate([
     { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
-    { label: `Modelo do ${ENGINES[cfg.engine]} (vale na próxima sessão)`, submenu: modelMenu() },
-    { label: `Permissões liberadas (${permissions.size})…`, click: () => { setOpen(true); send({ type: 'config' }); } },
+    ...modelMenu(),
+    { label: `Permissões liberadas (${permissions.size})…`, click: showConfig },
     { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
     { type: 'separator' },
     { label: 'Fechar o 2M Listen', click: () => { if (session) session.stop(); app.quit(); } },
@@ -354,6 +379,7 @@ function init(d) {
   deps = d;
   loadCfg();
   permissions = new Permissions(path.join(app.getPath('userData'), 'assistente-permissoes.json'));
+  models = new Models({ cfg, save: saveCfg, runs: new Runs(path.join(app.getPath('userData'), 'assistente-execucoes.jsonl')), onChange: () => send({ type: 'models' }) });
   recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;

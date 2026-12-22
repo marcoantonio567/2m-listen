@@ -5,6 +5,16 @@ const path = require('path');
 const MAX_BYTES = 1024 * 1024;   // passou disso, fica só a metade mais nova
 const STAGES = ['modelo_inicio', 'modelo_resposta', 'espera', 'captura', 'leitura', 'acao', 'confirmacao'];
 
+// uma linha por registro; quando o arquivo passa do tamanho, a metade mais antiga sai
+function append(file, row, max) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file) && fs.statSync(file).size > max) {
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
+    fs.writeFileSync(file, lines.slice(lines.length >> 1).join('\n') + '\n', 'utf8');
+  }
+  fs.appendFileSync(file, JSON.stringify(row) + '\n', 'utf8');
+}
+
 // Um pedido. As etapas podem se sobrepor: o modelo continua escrevendo enquanto a primeira ação já roda.
 class Request {
   constructor(info = {}) {
@@ -33,14 +43,9 @@ class Timings {
   begin(info) { return new Request(info); }
   save(request, fim) {
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      if (fs.existsSync(this.file) && fs.statSync(this.file).size > MAX_BYTES) {
-        const lines = fs.readFileSync(this.file, 'utf8').trim().split('\n');
-        fs.writeFileSync(this.file, lines.slice(lines.length >> 1).join('\n') + '\n', 'utf8');
-      }
-      fs.appendFileSync(this.file, JSON.stringify(request.end(fim)) + '\n', 'utf8');
+      append(this.file, request.end(fim), MAX_BYTES);
     } catch (e) { console.error('registro de tempos:', e.message); } // medir nunca atrapalha a tarefa
   }
 }
 
-module.exports = { Timings, Request, STAGES };
+module.exports = { Timings, Request, STAGES, append };

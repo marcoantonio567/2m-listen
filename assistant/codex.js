@@ -1,8 +1,12 @@
 // O Codex no lugar do Claude Code. O session.js fala um protocolo só, o do Claude Code; aqui ele é traduzido para o do “codex app-server”.
 // Segurança: o terminal e a edição de arquivos do próprio Codex ficam desligados, porque liberam sozinhos o que consideram leitura.
 // No lugar deles vão as ferramentas de files.js, e tudo (inclusive cada conector) passa pelo gate.js, como no Claude.
+const fs = require('fs');
 const path = require('path');
+const { spawn, execFile } = require('child_process');
+const { createInterface } = require('readline');
 const { Files, TOOLS: FILES } = require('./files');
+const { Models } = require('./models');
 const { reason } = require('./pt');
 
 // o que vem do uso normal do Codex e aqui não pode agir por fora do app
@@ -10,6 +14,7 @@ const OFF = ['shell_tool', 'unified_exec', 'shell_snapshot', 'plugins', 'hooks',
 const ARGS = ['app-server', ...OFF.flatMap(f => ['-c', `features.${f}=false`]), '-c', 'notify=[]', '-c', 'project_doc_max_bytes=0'];
 const LOCAL = new Set(FILES.map(t => t.name));
 const START_MS = 40000;
+const LIST_MS = 8000; // sem a lista de modelos a sessão funciona; não vale esperar muito
 
 // Conectores: tudo pergunta ao app, mesmo que a configuração do usuário para o Codex libere algum.
 function lockApps(apps) {
@@ -41,22 +46,30 @@ function toolNames(servers) {
   return names;
 }
 
+// só o código do erro: a mensagem pode citar o pedido
+function errorKind(error) {
+  const info = error?.codexErrorInfo;
+  return typeof info === 'string' ? info : info && typeof info === 'object' ? Object.keys(info)[0] || '' : '';
+}
 function explain(error) {
-  const info = error?.codexErrorInfo, kind = typeof info === 'string' ? info : '';
+  const kind = errorKind(error);
+  if (/Supported values are:.*'(low|medium|high)'|reasoning[._ ]effort/i.test(error?.message || '')) return 'O Codex não aceitou o esforço de raciocínio escolhido para este modelo. Escolha outro em ⚙ ou diga “use o esforço padrão”.';
   return {
     usageLimitExceeded: 'O limite de uso do Codex na sua conta acabou. Espere ele renovar ou use o Claude.',
     rateLimitExceeded: 'O Codex recebeu pedidos demais em pouco tempo. Espere um pouco e tente de novo.',
     serverOverloaded: 'O Codex está sobrecarregado agora. Tente de novo daqui a pouco.',
     unauthorized: 'O Codex não está conectado à sua conta. Abra um terminal, rode “codex login” e inicie a sessão de novo.',
-    modelNotFound: 'Esse modelo do Codex não está disponível na sua conta. Escolha outro no menu do botão flutuante.',
+    modelNotFound: 'Esse modelo do Codex não está disponível na sua conta. Escolha outro em ⚙ ou diga “use o modelo padrão”.',
     contextWindowExceeded: 'A conversa ficou longa demais. Encerre a sessão e comece outra.',
   }[kind] || 'O Codex não conseguiu concluir: ' + reason(error?.message);
 }
 
-// d: { send(mensagem para o Codex), emit(mensagem no formato do Claude Code), system, tools, model, workDir, env }
+// d: { send(mensagem para o Codex), emit(mensagem no formato do Claude Code), system, tools, models (models.js), workDir, env }
 class Codex {
   constructor(d) {
     this.d = d;
+    this.models = d.models || new Models();
+    this.settings = {};       // modelo e esforço que o Codex anotou para a conversa: um eco do pedido, não o que respondeu
     this.n = 0;
     this.calls = new Map();   // pedidos nossos esperando resposta do Codex
     this.waits = new Map();   // pedidos feitos ao session.js: id → o que fazer com a resposta
@@ -90,13 +103,27 @@ class Codex {
     });
   }
 
-  async start() {
+  async hello() {
     await this.call('initialize', { clientInfo: { name: 'desktop_assistant', title: null, version: '1.0.0' }, capabilities: { experimentalApi: true, requestAttestation: false } });
     this.d.send({ method: 'initialized' });
     const [account, { config }] = await Promise.all([this.call('account/read'), this.call('config/read', { includeLayers: false })]);
     if (!account.account && account.requiresOpenaiAuth) throw new Error(explain({ codexErrorInfo: 'unauthorized' }));
-    const { thread } = await this.call('thread/start', {
-      ...(this.d.model ? { model: this.d.model } : {}), cwd: this.d.workDir, ephemeral: true,
+    return config;
+  }
+  async listModels() {
+    const all = [];
+    for (let cursor = null, page = 0; page < 20; page++) {
+      const r = await this.call('model/list', cursor ? { cursor } : {}, LIST_MS);
+      all.push(...r.data);
+      if (!(cursor = r.nextCursor)) break;
+    }
+    return all;
+  }
+  async start() {
+    const config = await this.hello(), listed = this.listModels().catch(() => null); // sem ela, vale a última lista guardada
+    // sem modelo aqui: a resposta diz qual é o padrão do Codex. O escolhido vai em cada pedido (next)
+    const { thread, model, modelProvider, reasoningEffort } = await this.call('thread/start', {
+      cwd: this.d.workDir, ephemeral: true,
       approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandbox: 'read-only', environments: [], // sem ambiente, nem o apply_patch funciona
       baseInstructions: this.d.system, developerInstructions: '',
       config: {
@@ -107,8 +134,11 @@ class Codex {
       dynamicTools: [...this.d.tools, ...FILES].map(({ name, description, inputSchema }) => ({ type: 'function', name, description, inputSchema })),
     });
     this.thread = thread.id;
+    this.provider = modelProvider; this.settings = { model, effort: reasoningEffort };
+    this.models.open({ standard: model, provider: modelProvider });
+    const list = await listed;
+    if (list) this.models.setCatalog(list, model);
     this.call('mcpServerStatus/list', { threadId: this.thread, serverName: 'codex_apps', detail: 'toolsAndAuthOnly' }).then(r => { this.names = toolNames(r.data); }).catch(() => {}); // sem ela, conectores só confirmam na hora
-    this.call('model/list').then(r => this.d.emit({ type: 'models', list: r.data.filter(m => !m.hidden).map(m => [m.model, m.displayName]) }), () => {}); // só para o menu
   }
 
   next() {
@@ -118,14 +148,19 @@ class Codex {
     this.quiet = true; // esperando o modelo começar a responder
     const input = this.queue.shift().map(c => (c.type === 'image'
       ? { type: 'image', url: `data:${c.source.media_type};base64,${c.source.data}` } : { type: 'text', text: c.text, text_elements: [] }));
-    // esforço baixo: numa tarefa falada, a demora pesa mais
-    turn.started = this.call('turn/start', { threadId: this.thread, input, effort: 'low' }).then(r => { turn.id = turn.id || r.turn.id; }, e => this.finish(turn, { status: 'failed', error: { message: e.message } }));
+    // Modelo e esforço vão em todo pedido: no Codex eles valem dali em diante, e assim voltar ao padrão também funciona no meio da sessão
+    const { notes, ...use } = this.models.next();
+    for (const text of this.models.news(notes)) this.notice(text);
+    turn.run = this.models.begin({ engine: 'codex', provider: this.provider, ...use });
+    turn.started = this.call('turn/start', { threadId: this.thread, input, ...(use.model ? { model: use.model } : {}), effort: use.effort }).then(r => { turn.id = turn.id || r.turn.id; }, e => this.finish(turn, { status: 'failed', error: { message: e.message } }));
   }
   finish(turn, { status, error }) {
     if (this.turn !== turn) return;
     this.model('message_stop');
     this.turn = null; this.items.clear(); this.waits.clear();
     turn.abort.abort();
+    turn.run.error = errorKind(error);
+    this.models.end(turn.run, { completed: 'ok', interrupted: 'interrompido' }[status] || 'erro');
     this.result(status, error);
     turn.ended();
     this.next();
@@ -144,7 +179,8 @@ class Codex {
     // se o turno acabou por conta própria nesse meio tempo, o Codex recusa: basta o aviso de que acabou
     await Promise.race([turn.over, asked.catch(async (e) => { await new Promise(r => setTimeout(r, 1000)); throw e; }).then(() => turn.over)]);
   }
-  close() { if (this.turn) this.turn.abort.abort(); for (const c of this.calls.values()) c.reject(new Error('Sessão encerrada.')); this.calls.clear(); this.waits.clear(); }
+  notice(text) { this.d.emit({ type: 'notice', text }); }
+  close() { if (this.turn) { this.models.end(this.turn.run, 'encerrado'); this.turn.abort.abort(); } this.models.shut(); for (const c of this.calls.values()) c.reject(new Error('Sessão encerrada.')); this.calls.clear(); this.waits.clear(); }
 
   // ------------------------------------------------------------ Codex → session.js
   receive(m) {
@@ -159,15 +195,25 @@ class Codex {
       return;
     }
     const turn = this.turn;
-    if (!turn || p.threadId !== this.thread) return;
-    if (m.method === 'turn/started') turn.id = turn.id || p.turn.id;
+    if (p.threadId !== this.thread) return;
+    // chega antes do turn/started, e só quando algo mudou em relação ao pedido anterior
+    if (m.method === 'thread/settings/updated') { const s = p.threadSettings; this.settings = { model: s?.model, effort: s?.effort }; if (turn) turn.run.session = this.settings; return; }
+    if (!turn) return;
+    if (m.method === 'turn/started') { turn.id = turn.id || p.turn.id; turn.run.session = this.settings; }
     else if (m.method === 'turn/completed') { if (!turn.id || p.turn.id === turn.id) this.finish(turn, p.turn); }
     else if (p.turnId !== turn.id) return;
+    else if (m.method === 'model/rerouted') this.rerouted(p, turn.run);
     else if (m.method === 'item/started') this.onItem(p.item);
     else if (m.method === 'item/completed') {
       this.items.delete(p.item.id);
       if (p.item.type === 'agentMessage' && p.item.text.trim()) this.say({ type: 'text', text: p.item.text });
     }
+  }
+  // O único aviso do Codex sobre quem de fato respondeu: ele só chega quando não é o modelo pedido, e não fala do esforço
+  rerouted({ fromModel, toModel, reason: why }, run) {
+    run.effective = { model: toModel, source: 'model/rerouted' }; run.fallback = true;
+    this.notice(`O Codex trocou o modelo neste pedido: de ${this.models.label(fromModel)} para ${this.models.label(toModel)}.${why === 'highRiskCyberActivity' ? ' Motivo informado: proteção contra atividade cibernética de alto risco.' : ''}`);
+    this.models.onChange();
   }
   say(block) { this.d.emit({ type: 'assistant', message: { content: [block] } }); }
   // início e fim de cada resposta do modelo, para o registro de tempos e para o session.js saber quando perguntar
@@ -245,4 +291,22 @@ class Codex {
   }
 }
 
-module.exports = { Codex, ARGS, lockApps, appTool, explain };
+// A lista de modelos sem abrir uma sessão: nenhum pedido é feito e nada da tela é lido.
+async function fetchModels({ bin, env, workDir }) {
+  fs.mkdirSync(workDir, { recursive: true });
+  const [cmd, args] = /\.(cmd|bat)$/i.test(bin) ? ['cmd.exe', ['/d', '/s', '/c', bin, ...ARGS]] : [bin, ARGS];
+  const p = spawn(cmd, args, { cwd: workDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const link = new Codex({ workDir, env, emit() {}, send: o => p.stdin.write(JSON.stringify(o) + '\n') });
+  let fail; const failed = new Promise((_, reject) => { fail = reject; });
+  p.stdin.on('error', () => {});
+  p.on('error', fail); p.on('close', () => fail(new Error('O Codex encerrou sem responder.')));
+  createInterface({ input: p.stdout }).on('line', (line) => { let m; try { m = JSON.parse(line); } catch { return; } link.receive(m); });
+  try {
+    return await Promise.race([failed, (async () => { const config = await link.hello(); return { list: await link.listModels(), standard: config?.model || '' }; })()]);
+  } finally {
+    link.close();
+    if (p.pid && p.exitCode === null) execFile('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  }
+}
+
+module.exports = { fetchModels, Codex, ARGS, lockApps, appTool, explain };

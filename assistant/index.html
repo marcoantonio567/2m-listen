@@ -11,7 +11,7 @@
     <header id="head">
       <span class="dot"></span>
       <b id="status" role="status">Assistente parado</b>
-      <button id="btn-cfg" title="Configurações: permissões liberadas" aria-label="Configurações" aria-pressed="false">⚙</button>
+      <button id="btn-cfg" title="Configurações: modelo do Codex, diagnóstico e permissões liberadas" aria-label="Configurações" aria-pressed="false">⚙</button>
       <button id="btn-sounds" title="Toques: avisam quando você pode falar, quando terminou e quando precisa de você" aria-label="Toques">🔔</button>
       <button id="btn-min" title="Recolher" aria-label="Recolher">—</button>
     </header>
@@ -23,11 +23,35 @@
         <p>A seta laranja mostra onde o assistente vai clicar. Você pode mexer no mouse sem parar a tarefa; para interromper, diga “pare” ou clique em <b>Interromper</b>. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> encerra na hora.</p>
       </div>
     </div>
-    <section id="config" aria-labelledby="cfg-title" hidden>
-      <b id="cfg-title">Permissões liberadas</b>
-      <p id="cfg-note"></p>
-      <ul id="cfg-list"></ul>
-      <div class="row"><button id="cfg-all">Revogar todas</button><button id="cfg-back" class="primary">Voltar</button></div>
+    <section id="config" aria-label="Configurações" hidden>
+      <div id="cfg-body">
+        <h2>Modelo e esforço em uso</h2>
+        <dl id="mdl-diag"></dl>
+        <p id="mdl-diag-note"></p>
+        <h2>Escolher no Codex</h2>
+        <p id="mdl-when"></p>
+        <h3 id="mdl-p">Perfil</h3>
+        <div id="mdl-profiles" class="picks" role="group" aria-labelledby="mdl-p"></div>
+        <p>Os perfis só mudam o esforço; o modelo continua o que você escolheu. Descrições do próprio Codex e do guia de raciocínio da OpenAI.</p>
+        <h3 id="mdl-e">Esforço de raciocínio</h3>
+        <div id="mdl-efforts" class="picks" role="group" aria-labelledby="mdl-e"></div>
+        <p id="mdl-ultra"></p>
+        <h3 id="mdl-m">Modelo</h3>
+        <div id="mdl-models" class="picks" role="group" aria-labelledby="mdl-m"></div>
+        <p id="mdl-at"></p>
+        <div class="row"><button id="mdl-refresh">Atualizar lista</button><button id="mdl-reset">Restaurar padrão</button></div>
+        <details id="runs"><summary>Registro de execuções</summary>
+          <p>Fica só neste computador: horário, identificador aleatório, modelo, esforço, duração e resultado. Sem áudio, pedidos ou respostas. Os mais antigos saem sozinhos.</p>
+          <ul id="runs-list"></ul>
+          <div class="row"><button id="runs-clear">Limpar registro</button></div>
+        </details>
+        <h2 id="cfg-title">Permissões liberadas</h2>
+        <p id="cfg-note"></p>
+        <ul id="cfg-list" aria-labelledby="cfg-title"></ul>
+        <div class="row"><button id="cfg-all">Revogar todas</button></div>
+      </div>
+      <p id="mdl-msg" role="status"></p>
+      <div class="row"><button id="cfg-back" class="primary">Voltar</button></div>
     </section>
     <div id="approval" role="alertdialog" aria-labelledby="ap-title" hidden>
       <small id="ap-title"></small>
@@ -41,6 +65,7 @@
       <div id="engine" role="radiogroup" aria-label="Qual IA usar">
         <button role="radio" data-engine="claude">Claude</button><button role="radio" data-engine="codex">Codex</button>
       </div>
+      <button id="using" title="Modelo e esforço solicitados. Clique para trocar ou ver o que a sessão confirmou."></button>
       <button id="btn-start" class="primary">Iniciar sessão</button>
       <div id="live">
         <button id="btn-mic" title="Ligar ou desligar o microfone" aria-label="Microfone">🎙</button>

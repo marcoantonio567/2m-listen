@@ -69,7 +69,7 @@ class Joiner {
       if (gate.voiceCommand(text) && (!this.parts.length || (!this.jobs.length && !this.talking()))) { this.parts = []; this.emit({ ev: 'final', text, at: job.at }); continue; }
       const bare = text.replace(/[.,!?…]+/g, '').trim();
       // letras de outro alfabeto: o modelo errou o idioma
-      if (!bare || NOISE.test(bare) || !/[a-z0-9à-ÿ]/i.test(bare)) { if (bare || job.samples.length > RATE) this.missed = true; }
+      if (!bare || NOISE.test(bare) || !/[a-z0-9à-ÿ]/i.test(bare)) { if (bare || job.samples.length > RATE) this.missed = this.missed || job.at; }
       else { if (!this.parts.length) this.at = job.at; this.parts.push(text); this.end = job.end; }
       this.flush();
     }
@@ -78,8 +78,8 @@ class Joiner {
   flush() {
     if (this.jobs.length || this.talking()) return;
     if (this.parts.length) this.emit({ ev: 'final', text: this.parts.join(' '), at: this.at, ...(this.end ? { end: this.end } : {}) });
-    else if (this.missed) this.emit({ ev: 'rejected', text: '' });
-    this.parts = []; this.missed = false;
+    else if (this.missed) this.emit({ ev: 'rejected', text: '', at: this.missed });
+    this.parts = []; this.missed = 0;
   }
 }
 

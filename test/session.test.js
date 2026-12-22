@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { Session } = require('../assistant/session');
+const { Cues } = require('../assistant/cues');
 
 const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 function make(over = {}) {
@@ -203,14 +204,26 @@ test('fala sem texto, rejeitada ou microfone mudo avisam o usuário, sem repetir
   s.onSpeech({ ev: 'problem', problem: 'Mute' });
   assert.strictEqual(hints(), 3);
 });
-test('eco: fala que começou enquanto o assistente falava não vira pedido, mesmo transcrita depois', async () => {
-  const { s, sent } = make();
+test('toque captado pelo microfone não gera aviso, mas o que se fala junto com ele vale', async () => {
+  const { s, events, sent } = make();
   s.state = 'pronta';
-  s.speaking = true; const at = Date.now() - 50; s.speaking = false;
-  s.onSpeech({ ev: 'final', text: 'Encontrei dois contratos', at });
-  assert.strictEqual(sent.length, 0);
-  s.onSpeech({ ev: 'final', text: 'Abra o primeiro', at: Date.now() + 10 });
+  const now = Date.now();
+  s.cued();
+  s.onSpeech({ ev: 'rejected', text: '', at: now + 50 });
+  assert.ok(!events.some(e => e.repeat));
+  s.onSpeech({ ev: 'rejected', text: '', at: now - 5000 });
+  assert.strictEqual(events.filter(e => e.repeat).length, 1);
+  s.onSpeech({ ev: 'final', text: 'Sim', at: now + 100 });
   await tick();
   assert.strictEqual(sent.filter(x => x.type === 'user').length, 1);
   s.stop();
+});
+test('a sessão avisa por toque quando interrompe, quando falha e quando pergunta', () => {
+  const finish = (fn) => { const { s, events } = make(); const c = new Cues(); s.emitStatus(); fn(s); const out = events.map(e => c.next(e)).filter(Boolean); s.stop(); return out; };
+  const result = (more) => ({ type: 'result', ...more });
+  const says = (text) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  assert.deepStrictEqual(finish(s => { s.onMessage(says('Pronto.')); s.onMessage(result()); }), ['concluido']);
+  assert.deepStrictEqual(finish(s => { s.onMessage(says('Qual pasta?')); s.onMessage(result()); }), ['pergunta']);
+  assert.deepStrictEqual(finish(s => s.onMessage(result({ is_error: true, result: 'sem crédito' }))), ['erro']);
+  assert.deepStrictEqual(finish(s => { s.interrupt(); s.onMessage(result()); }), ['parou']);
 });

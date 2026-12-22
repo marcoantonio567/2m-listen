@@ -6,11 +6,10 @@ const fs = require('fs');
 const { Session } = require('./session');
 const { Messages, fromEvent, place } = require('./messages');
 const { createCursor } = require('./cursor');
-const { Voice } = require('./voice');
+const { Cues } = require('./cues');
 const { Recipes } = require('./recipes');
 const { Timings } = require('./timings');
 const { Permissions } = require('./permissions');
-const helper = require('./helper');
 
 const STOP_KEY = 'Control+Alt+P';
 const MODELS = [['sonnet', 'Sonnet (mais rápido)'], ['opus', 'Opus (mais capaz)'], ['haiku', 'Haiku (mais leve)'], ['', 'Padrão da conta']];
@@ -21,7 +20,8 @@ const CFG_FILE = () => path.join(app.getPath('userData'), 'assistente.json');
 function loadCfg() {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8')); } catch {}
-  cfg = { enabled: true, model: 'sonnet', speak: true, ...c };
+  delete c.speak; // das versões que liam as respostas em voz alta
+  cfg = { enabled: true, model: 'sonnet', sounds: true, ...c };
 }
 function saveCfg() {
   fs.mkdirSync(path.dirname(CFG_FILE()), { recursive: true });
@@ -201,12 +201,6 @@ async function resolve(target) {
   return { label: item.label, open: () => openPath(item.full) };
 }
 
-// ---------------------------------------------------------------- voz das respostas
-const voice = new Voice({
-  open: (handlers) => helper.startLocalVoice(path.join(app.getPath('userData'), 'assistente-fala'), handlers),
-  note: (text) => { const ev = { type: 'log', kind: 'aviso', text }; send(ev); announce(ev); },
-});
-
 // ---------------------------------------------------------------- tarefas aprendidas e tempos
 let recipes = null, permissions = null;
 function revoke(change) {
@@ -222,6 +216,7 @@ function forgetRecipes() {
 // ---------------------------------------------------------------- sessão
 function startSession() {
   if (session && session.active) return;
+  const cues = new Cues();
   session = new Session({
     env: deps.cleanEnv(), claudeBin: deps.claudeBin(), model: cfg.model,
     workDir: path.join(app.getPath('userData'), 'assistente'), // pasta vazia: nada fica liberado só por estar nela
@@ -250,19 +245,19 @@ function startSession() {
         layout();
         if (ev.state !== 'trabalhando') cursor.hide(ev.state === 'parada' ? 0 : undefined);
       }
-      if (ev.type === 'stopped') voice.stop();
       if (ev.type === 'stopped') { globalShortcut.unregister(STOP_KEY); if (ev.reason && !open) setOpen(true); }
       send(ev);
       announce(ev);
+      const cue = cues.next(ev); // sempre: é ele que acompanha o estado, mesmo com os toques desligados
+      if (cue && cfg.sounds) { session.cued(); send({ type: 'cue', name: cue }); }
     },
   });
   if (!globalShortcut.register(STOP_KEY, () => session && session.stop())) send({ type: 'log', kind: 'aviso', text: 'O atalho Ctrl+Alt+P já está em uso por outro programa. Use os botões Interromper e Encerrar.' });
-  if (cfg.speak) voice.start();
   session.start({ mic: true });
 }
 
 const actions = {
-  ready: () => ({ open, cfg: { speak: cfg.speak }, state: session ? session.state : 'parada' }),
+  ready: () => ({ open, cfg: { sounds: cfg.sounds }, state: session ? session.state : 'parada' }),
   start: () => startSession(),
   stop: () => session && session.stop(),
   interrupt: () => session && session.interrupt(),
@@ -272,11 +267,7 @@ const actions = {
   permissions: () => permissions.list,
   revoke: (key) => revoke(() => permissions.revoke(key)),
   revokeAll: () => revoke(() => permissions.clear()),
-  speaking: (on) => { if (session) session.speaking = !!on; },
-  // o som de uma frase, ou null para a janela usar a voz do Windows
-  voice: (text) => (cfg.speak ? voice.say(String(text).slice(0, 500)) : null),
-  voiceHush: () => voice.hush(),
-  speak: (on) => { cfg.speak = !!on; saveCfg(); if (!cfg.speak) voice.stop(); else if (session && session.active) voice.start(); },
+  sounds: (on) => { cfg.sounds = !!on; saveCfg(); if (on && session) session.cued(); }, // ao ligar, a janela toca uma amostra
   open: (v) => setOpen(!!v),
   focus: () => setFocusable(true),
   speechSettings: (code) => shell.openExternal(code === 'microfone' ? 'ms-settings:privacy-microphone' : 'ms-settings:privacy-speech'),

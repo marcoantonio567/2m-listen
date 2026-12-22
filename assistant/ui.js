@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const act = (name, ...args) => window.assistant.do(name, ...args);
 const LABEL = { parada: 'Assistente parado', iniciando: 'Iniciando…', pronta: 'Sessão ativa', trabalhando: 'Controlando o computador' };
 
-let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, speak = true, approval = null;
+let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, sounds = true, approval = null;
 
 // ------------------------------------------------------------ registro
 function add(kind, text) {
@@ -18,73 +18,24 @@ function add(kind, text) {
   return el;
 }
 
-// ------------------------------------------------------------ voz do assistente
-// Cada frase é pedida à voz natural (gerada no computador); se ela não puder, fala a voz instalada no Windows.
-let quiet = null, round = 0, line = [], playing = false, audio = null, source = null;
-function setTalking(on) {
-  clearTimeout(quiet);
-  if (on) act('speaking', true);
-  else quiet = setTimeout(() => act('speaking', false), 700); // espera o eco sumir antes de voltar a ouvir
-}
-function say(text) {
-  if (!speak || state === 'parada') return;
-  const reply = { windows: false };
-  for (const part of voiceText.dividir(text)) line.push({ text: part, reply, sound: act('voice', part).catch(() => null) });
-  playLine();
-}
-async function playLine() {
-  if (playing || !line.length) return;
-  playing = true;
-  const mine = round; // muda quando a fala é calada: o que sobrou desta volta não conta mais
-  while (line.length) {
-    const { text, reply, sound } = line.shift();
-    const s = reply.windows ? null : await sound;
-    if (mine !== round) return;
-    setTalking(true); // só agora: enquanto a frase é gerada, o microfone continua valendo
-    if (!s || !await playSound(s)) { if (mine !== round) return; reply.windows = true; await windowsSay(text); } // a resposta não troca de voz duas vezes
-    if (mine !== round) return;
-  }
-  playing = false;
-  setTalking(false);
-  if (audio) audio.suspend();
-}
-// devolve false se o som não pôde ser tocado
-async function playSound({ rate, pcm }) {
+// ------------------------------------------------------------ toques (cues.js)
+let audio = null, playing = null;
+async function play(name) {
+  if (playing) playing.stop(); // o toque mais novo é o que vale
+  const mine = playing = { stop() {} };
   try {
-    const mine = round, n = pcm.byteLength >> 1, view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
     audio = audio || new AudioContext();
-    await within(audio.resume(), 2000);
-    if (mine !== round) return true;
-    if (audio.state !== 'running') return false;
-    const buf = audio.createBuffer(1, n, rate), ch = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
-    const src = source = audio.createBufferSource();
-    src.buffer = buf; src.connect(audio.destination);
-    await within(new Promise((done) => { src.onended = done; src.start(); }), n / rate * 1000 + 2000);
-    if (source === src) source = null; // uma fala já calada não apaga a seguinte
-    return true;
-  } catch { return false; }
+    await audio.resume();
+    if (playing !== mine) return;
+    const pcm = synth(name, audio.sampleRate), buf = audio.createBuffer(1, pcm.length, audio.sampleRate);
+    buf.copyToChannel(pcm, 0);
+    const src = audio.createBufferSource(), vol = audio.createGain();
+    src.buffer = buf; src.connect(vol).connect(audio.destination);
+    mine.stop = () => { vol.gain.setTargetAtTime(0, audio.currentTime, .008); src.stop(audio.currentTime + .05); }; // some sem estalo
+    src.onended = () => setTimeout(() => { if (playing === mine) { playing = null; audio.suspend(); } }, 300); // solta o dispositivo de som
+    src.start();
+  } catch {} // sem saída de som, as mensagens na tela continuam
 }
-async function windowsSay(text) {
-  const u = new SpeechSynthesisUtterance(text);
-  const voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('pt'));
-  u.voice = voices.find(v => v.localService) || voices[0] || null;
-  u.lang = 'pt-BR'; u.rate = 1.15;
-  const mine = round;
-  const ended = await within(new Promise((done) => { u.onend = u.onerror = () => done(true); speechSynthesis.speak(u); }), 4000 + text.length * 120);
-  if (!ended && mine === round) speechSynthesis.cancel();
-}
-// se o fim da fala não for avisado, o microfone não pode ficar ignorado para sempre
-const within = (p, ms) => { let t; return Promise.race([p, new Promise((r) => { t = setTimeout(r, ms); })]).finally(() => clearTimeout(t)); };
-function hush() {
-  round++; line = []; playing = false;
-  act('voiceHush');
-  if (source) { try { source.stop(); } catch {} source = null; }
-  if (audio) audio.suspend(); // solta o dispositivo de som
-  speechSynthesis.cancel();
-  setTalking(false);
-}
-speechSynthesis.getVoices(); // o Chromium só carrega a lista depois do primeiro pedido
 
 // ------------------------------------------------------------ estado
 function render() {
@@ -96,13 +47,12 @@ function render() {
   $('btn-int').disabled = state !== 'trabalhando' || stopping;
   $('mini-int').disabled = stopping;
   $('btn-int').textContent = $('mini-int').textContent = stopping ? 'Parando…' : '■ Interromper';
-  $('btn-speak').classList.toggle('off', !speak);
-  $('btn-speak').setAttribute('aria-pressed', speak);
+  $('btn-sounds').textContent = sounds ? '🔔' : '🔕';
+  $('btn-sounds').setAttribute('aria-pressed', sounds);
   $('orb').title = `${$('status').textContent} (arraste para mover)`;
 }
 function showApproval(a) {
   if (a?.id === approval?.id) return;
-  const first = !approval;
   approval = a;
   $('approval').hidden = !a;
   if (!a) return;
@@ -122,7 +72,6 @@ function showApproval(a) {
   // evita aceitar sem querer um clique que já estava a caminho
   $('ap-yes').disabled = $('ap-always').disabled = true;
   setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
-  if (first) say('Preciso da sua confirmação.');
 }
 // ------------------------------------------------------------ configurações: o que está sempre permitido
 function showConfig(on) {
@@ -151,12 +100,12 @@ window.assistant.onEvent((ev) => {
   else if (ev.type === 'config') showConfig(true);
   else if (ev.type === 'permissions') { if (!$('config').hidden) loadConfig(); }
   else if (ev.type === 'log') add(ev.kind, ev.text);
-  else if (ev.type === 'reply') { add('resposta', ev.text); say(ev.text); }
+  else if (ev.type === 'reply') add('resposta', ev.text);
   else if (ev.type === 'partial') $('partial').textContent = ev.text;
   else if (ev.type === 'level') $('vu').firstElementChild.style.width = ev.v + '%';
   else if (ev.type === 'hearing') { hearing = ev.on; render(); }
-  else if (ev.type === 'hush') hush();
-  else if (ev.type === 'stopped') { hush(); add('aviso', ev.reason || 'Sessão encerrada.'); }
+  else if (ev.type === 'cue') play(ev.name);
+  else if (ev.type === 'stopped') add('aviso', ev.reason || 'Sessão encerrada.');
   else if (ev.type === 'micError') {
     const el = add('erro', ev.text + ' ');
     if (ev.code === 'privacidade' || ev.code === 'microfone') {
@@ -180,7 +129,7 @@ for (const b of [$('btn-int'), $('mini-int')]) {
 }
 $('btn-mic').onclick = () => act('mic', !mic);
 $('btn-min').onclick = () => act('open', false);
-$('btn-speak').onclick = () => { speak = !speak; if (!speak) hush(); act('speak', speak); render(); };
+$('btn-sounds').onclick = () => { sounds = !sounds; if (sounds) play('pronto'); else if (playing) playing.stop(); act('sounds', sounds); render(); };
 $('ap-yes').onclick = () => approval && act('approve', approval.id, 'uma');
 $('ap-always').onclick = () => approval && act('approve', approval.id, 'sempre');
 $('ap-no').onclick = () => approval && act('approve', approval.id, 'nao');
@@ -217,4 +166,4 @@ draggable($('orb'), () => act('open', true));
 draggable($('head'));
 document.addEventListener('contextmenu', (e) => { e.preventDefault(); act('menu'); });
 
-act('ready').then((r) => { state = r.state; speak = r.cfg.speak; setOpen(r.open); render(); });
+act('ready').then((r) => { state = r.state; sounds = r.cfg.sounds; setOpen(r.open); render(); });

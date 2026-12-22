@@ -12,7 +12,7 @@ const POOR = 3;                      // menos controles que isto: o programa nã
 class Stop extends Error {}
 
 const SYSTEM = `Você é o assistente de voz do computador Windows do usuário. Você vê a tela e controla mouse e teclado de qualquer programa.
-Fale português do Brasil. Tudo o que você escreve aparece como mensagem na tela, por cima dos programas, e pode ser lido em voz alta: uma ou duas frases curtas, sem markdown, listas, caminhos longos ou códigos.
+Fale português do Brasil. Tudo o que você escreve aparece como mensagem na tela, por cima dos programas: uma ou duas frases curtas, sem markdown, listas, caminhos longos ou códigos.
 Escreva só quando tiver algo a dizer ao usuário (uma pergunta, um aviso, o resultado). Não narre cada passo.
 
 Como trabalhar:
@@ -105,8 +105,7 @@ class Session {
     this.ahead = null;       // passos seguintes já confirmados junto com um anterior
     this.queue = Promise.resolve();
     this.mic = null;
-    this.spokeUntil = 0;
-    this.speaking = false;
+    this.cues = [];          // quando soaram os últimos toques (o microfone também os ouve)
     this.rid = 0;
     this.controls = new Map();
     this.els = [];           // últimos controles mostrados ao modelo (os números de “alvo”)
@@ -115,18 +114,19 @@ class Session {
     this.rec = null;         // passos do pedido atual, para virar receita
     this.time = null;        // tempos do pedido atual
   }
-  get speaking() { return this.talking; }
-  set speaking(on) { if (this.talking && !on) this.spokeUntil = Date.now(); this.talking = on; }
+  cued() { this.cues = [...this.cues, Date.now()].slice(-5); }
+  // o som captado em “at” começou junto com um toque? Só serve para não reclamar de um ruído que é nosso: pedido entendido vale sempre
+  isCue(at = Date.now()) { return this.cues.some(t => at > t - 300 && at < t + 1000); }
   get active() { return this.state !== 'parada'; }
   set(state) { this.state = state; this.stopping = false; this.emitStatus(); }
-  emitStatus() { this.d.emit({ type: 'status', state: this.state, mic: !!this.mic, micNote: this.micNote || '', stopping: !!this.stopping, approval: this.card }); }
+  emitStatus() { this.d.emit({ type: 'status', state: this.state, mic: !!this.mic, micNote: this.micNote || '', stopping: !!this.stopping, approval: this.card, asked: !!this.asked }); }
   // várias confirmações que entram ou saem juntas chegam ao painel de uma vez só
   emitSoon() {
     if (this.soon) return;
     this.soon = true;
     queueMicrotask(() => { this.soon = false; this.emitStatus(); });
   }
-  log(text, kind = 'acao') { this.d.emit({ type: 'log', kind, text }); }
+  log(text, kind = 'acao', more) { this.d.emit({ type: 'log', kind, text, ...more }); }
 
   // ------------------------------------------------------------ início e fim
   async start({ mic = true } = {}) {
@@ -263,26 +263,25 @@ class Session {
       return;
     }
     if (['partial', 'final', 'rejected'].includes(e.ev)) clearTimeout(this.unheard);
-    if (e.ev === 'rejected') { if (!this.speaking) this.hint('Ouvi, mas não entendi. Repita, por favor.'); return; }
-    if (e.ev === 'partial') { if (!this.speaking) this.d.emit({ type: 'partial', text: e.text }); return; }
+    if (e.ev === 'rejected') { if (!this.isCue(e.at)) this.hint('Ouvi, mas não entendi. Repita, por favor.'); return; }
+    if (e.ev === 'partial') return this.d.emit({ type: 'partial', text: e.text });
     if (e.ev !== 'final') return;
     this.d.emit({ type: 'partial', text: '' });
     const cmd = gate.voiceCommand(e.text);
     if (cmd === 'encerrar') return this.stop();
     if (cmd === 'parar') return this.interrupt();
-    if (this.speaking || e.at < this.spokeUntil) return; // é a própria voz do assistente saindo na caixa de som
-    if (this.approvals.length) return this.log('Para confirmar, use os botões. Por voz só dá para recusar (“não”).', 'aviso');
+    if (this.approvals.length) return this.log('Para confirmar, use os botões. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
     // confiança baixa é comum no ditado em português: só descarta palavras soltas, que costumam ser ruído
-    if (e.confidence === 'Low' && e.text.trim().split(/\s+/).length < 2) return this.log(`Não entendi bem: “${e.text}”. Repita, por favor.`, 'aviso');
+    if (e.confidence === 'Low' && e.text.trim().split(/\s+/).length < 2) return this.isCue() ? undefined : this.log(`Não entendi bem: “${e.text}”. Repita, por favor.`, 'aviso', { repeat: true });
     this.say(e.text, e.end ? Date.now() - e.end : null);
   }
 
   // o Windows percebeu fala: se não vier texto nenhum, avisa em vez de parecer surdo
   onHearing(state) {
-    if (state === 'SpeechDetected') { this.heard = true; this.d.emit({ type: 'hearing', on: true }); }
+    if (state === 'SpeechDetected') { this.heard = !this.isCue(); this.d.emit({ type: 'hearing', on: true }); }
     if (state !== 'SoundEnded' && state !== 'Idle') return;
     this.d.emit({ type: 'hearing', on: false });
-    if (!this.heard || this.speaking) return;
+    if (!this.heard) return;
     this.heard = false;
     clearTimeout(this.unheard);
     this.unheard = setTimeout(() => this.hint('Ouvi sua voz, mas o Windows não devolveu o texto. Se continuar, verifique a internet.'), this.d.unheardMs || 5000);
@@ -292,7 +291,7 @@ class Session {
     const now = Date.now();
     if (this.lastHint && this.lastHint.text === text && now - this.lastHint.at < 15000) return;
     this.lastHint = { text, at: now };
-    this.log(text, 'aviso');
+    this.log(text, 'aviso', { repeat: true });
   }
 
   // ------------------------------------------------------------ conversa
@@ -300,7 +299,7 @@ class Session {
   async say(text, voiceMs = null) {
     text = String(text || '').trim();
     if (!text || !['pronta', 'trabalhando'].includes(this.state)) return;
-    if (this.state === 'trabalhando') this.interrupt(true); else this.d.emit({ type: 'hush' });
+    if (this.state === 'trabalhando') this.interrupt(true);
     this.touch();
     this.log(text, 'usuario');
     this.forget();
@@ -358,7 +357,6 @@ class Session {
     this.turn++; // a ação que estiver no meio para antes do próximo passo
     this.forget();
     this.clearApprovals();
-    this.d.emit({ type: 'hush' });
     if (this.state !== 'trabalhando') return;
     this.rec = null;
     this.timeEnd('interrompido');
@@ -367,6 +365,7 @@ class Session {
       this.local = false;
       this.notes = [...this.notes, `O usuário pediu “${this.pending}” e interrompeu antes de você receber; parte pode ter sido feita.`].slice(-5);
       if (silent) return;
+      this.d.emit({ type: 'interrupted' });
       this.log('Interrompido.', 'aviso');
       if (!this.sent) return this.set('pronta');
       this.stopping = true; // o turno anterior, já interrompido, ainda não terminou
@@ -381,6 +380,7 @@ class Session {
       if (this.run === run && this.state === 'trabalhando') this.stop('O assistente não respondeu ao pedido de parar; a sessão foi encerrada.');
     });
     if (silent) return;
+    this.d.emit({ type: 'interrupted' });
     this.stopping = true; // o botão mostra na hora que o pedido foi recebido
     this.emitStatus();
     this.log('Interrompido.', 'aviso');
@@ -427,6 +427,7 @@ class Session {
       this.rec = null;
       if (rec && rec.ok && rec.steps.length && !m.is_error && !this.asked) this.d.recipes.save(rec.text, rec.steps);
       this.timeEnd(m.is_error ? 'erro' : 'ok');
+      if (m.is_error && m.result) this.d.emit({ type: 'failed' });
       this.set('pronta');
     }
   }

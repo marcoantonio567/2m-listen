@@ -33,8 +33,14 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 - **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 670 MB).
   Com o microfone ligado, ele usa por volta de 1 GB de memória. O texto sai 1 a 2 segundos depois que você para de falar; para interromper, “pare agora” é mais certeiro que só “pare”.
   Se o reconhecimento local não abrir, o app avisa e usa o do Windows (*Privacidade → Fala → Reconhecimento de fala online*), que envia o áudio à Microsoft.
-- **Voz das respostas**: voz neural em português do Brasil, gerada no próprio computador: grátis, sem conta e sem enviar o texto. No primeiro uso o app baixa o modelo (145 MB); durante a sessão ela usa perto de 400 MB de memória.
-  Enquanto baixa, ou se ela falhar ou demorar demais, quem fala é a voz instalada no Windows. O botão **🔊** do painel liga e desliga a fala. Para trocar de voz, mude `SPEAKER` em `assistant/voice-local.js`.
+- **Toques**: as respostas aparecem escritas na tela, e sons curtos dizem o que está acontecendo sem você precisar olhar. Subindo, é a sua vez; descendo, parou.
+  - **Pode falar**: duas notas subindo, quando o microfone começa a ouvir.
+  - **Recebi**: um toque curto, quando o pedido foi entendido.
+  - **Terminei**: três notas subindo; já pode pedir outra coisa.
+  - **Tenho uma pergunta**: desce e sobe; a pergunta está na tela.
+  - **Preciso da sua confirmação**: duas batidas iguais e uma mais aguda.
+  - **Não entendi**: duas notas iguais; repita. **Interrompido**: duas notas descendo. **Erro**: duas notas quase iguais, descendo. **Sessão encerrada**: três notas descendo.
+  O botão **🔔** do painel liga e desliga. Para mudar os sons, edite `SOUNDS` em `assistant/cues.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
 - Botão direito no botão flutuante: escolher o modelo do Claude, ver as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
@@ -42,12 +48,11 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 Durante a sessão, vão para o Claude os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
 
 Tudo fica em `%APPDATA%\2M Listen`:
-- `assistente.json`: modelo, leitura em voz alta e posição do botão.
+- `assistente.json`: modelo, toques ligados ou não e posição do botão.
 - `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
 - `assistente-permissoes.json`: o que você liberou com “Permitir sempre”.
 - `assistente-tempos.jsonl`: duração de cada etapa dos pedidos, sem o conteúdo deles. `npm run tempos` mostra o resumo por dia.
 - `assistente-voz`: modelo do reconhecimento de fala.
-- `assistente-fala`: modelo da voz das respostas.
 - `assistente-bin`: auxiliar do Windows, compilado de `assistant/helper.cs` na primeira sessão.
 - `assistente`: pasta de trabalho do Claude, vazia de propósito.
 
@@ -55,6 +60,6 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com o Claude e as ações.
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
-- `assistant/voice.js`, `voice-local.js` e `voice-text.js`: voz das respostas, com o modelo [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) da Supertone (OpenRAIL-M).
+- `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
 - `npm test` roda os testes.

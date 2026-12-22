@@ -33,7 +33,6 @@ body[data-state=trabalhando] #panel { border-color: var(--work); }
 #head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); cursor: move; touch-action: none; }
 #head b { flex: 1; font-weight: 600; }
 #head button { padding: 2px 8px; }
-#btn-speak.off { opacity: .4; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 body[data-state=pronta] .dot { background: var(--live); }
 body[data-state=trabalhando] .dot { background: var(--work); }

@@ -2,6 +2,7 @@ const fx = document.getElementById('fx'), body = document.body;
 function put(cls, ms) {
   const el = document.createElement('div');
   el.className = cls;
+  el.append(document.getElementById('t-' + cls.split(' ')[0]).content.cloneNode(true));
   fx.append(el);
   if (ms) setTimeout(() => el.remove(), ms);
   return el;
@@ -18,5 +19,5 @@ window.assistant.onEvent((ev) => {
   else if (ev.kind === 'click') click(ev.button, ev.count);
   else if (ev.kind === 'press') { put('hold'); body.classList.add('down'); }
   else if (ev.kind === 'release') { fx.replaceChildren(); body.classList.remove('down'); put('ring', 500); }
-  else if (ev.kind === 'scroll') put('wheel ' + ev.to, 750).append(document.createElement('i'), document.createElement('i'));
+  else if (ev.kind === 'scroll') put('wheel ' + ev.to, 750);
 });

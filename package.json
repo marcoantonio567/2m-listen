@@ -1,6 +1,6 @@
 {
   "name": "2m-listen",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Assistente de voz que controla o computador",
   "main": "main.js",
   "scripts": {

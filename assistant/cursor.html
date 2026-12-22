@@ -8,9 +8,37 @@
 </head>
 <body aria-hidden="true">
   <div id="fx"></div>
-  <svg id="arrow" width="34" height="44" viewBox="-2 -2 34 44">
-    <path d="M0 0 L0 31 L7.6 24.4 L12.6 36.4 L18.6 33.9 L13.7 22.2 L23.6 21.6 Z"/>
+  <!-- a ponta fica em (0, 0). O desenho é feito em pé e inclinado no fim: duas lâminas, um núcleo e, na cauda, três barras de voz -->
+  <svg id="arrow" width="60" height="60" viewBox="-6 -6 60 60">
+    <defs>
+      <linearGradient id="light" x1="0" y1="0" x2="0" y2="1"><stop class="s1" offset="0"/><stop class="s2" offset=".4"/><stop class="s3" offset="1"/></linearGradient>
+      <linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop class="d1" offset="0"/><stop class="d2" offset="1"/></linearGradient>
+    </defs>
+    <g transform="rotate(-32) scale(1.08)">
+      <g class="bar"><path d="M-7.6 37V40"/><path d="M-7.6 37V40"/><path d="M-7.6 37V40"/></g>
+      <g class="bar"><path d="M0 35V43.5"/><path d="M0 35V43.5"/><path d="M0 35V43.5"/></g>
+      <g class="bar"><path d="M7.6 37V40"/><path d="M7.6 37V40"/><path d="M7.6 37V40"/></g>
+      <path class="edge" d="M0 0L17 37L0 29.5L-17 37Z"/>
+      <path class="body" d="M0 0L17 37L0 29.5L-17 37Z"/>
+      <path fill="url(#light)" d="M-1.2 6L-14.4 34.3L-5.2 30.2L-1.2 19Z"/>
+      <path fill="url(#dark)" d="M1.2 6L14.4 34.3L5.2 30.2L1.2 19Z"/>
+      <path class="rim" d="M1.6 5.6L14.6 33.6"/>
+      <path class="core" d="M0 20.5L3.4 28.4L0 27L-3.4 28.4Z"/>
+    </g>
   </svg>
+  <!-- efeitos, com o ponto da ação em (0, 0). Cada traço é duplo: o escuro por baixo faz o claro aparecer em qualquer fundo -->
+  <template id="t-ring"><svg viewBox="-36 -36 72 72">
+    <g class="wave"><circle class="under" r="27"/><circle class="line" r="27"/></g>
+    <g class="aim"><path class="under" d="M0 -20V-13M20 0H13M0 20V13M-20 0H-13"/><path class="line" d="M0 -20V-13M20 0H13M0 20V13M-20 0H-13"/></g>
+  </svg></template>
+  <template id="t-hold"><svg viewBox="-36 -36 72 72">
+    <circle class="fill" r="14"/><g class="spin"><circle class="under" r="16"/><circle class="line" r="16"/></g>
+  </svg></template>
+  <template id="t-wheel"><svg viewBox="-36 -36 72 72">
+    <g class="step"><path class="under" d="M-8 -12L0 -19L8 -12"/><path class="line" d="M-8 -12L0 -19L8 -12"/></g>
+    <g class="step"><path class="under" d="M-8 -21L0 -28L8 -21"/><path class="line" d="M-8 -21L0 -28L8 -21"/></g>
+    <g class="step"><path class="under" d="M-8 -3L0 -10L8 -3"/><path class="line" d="M-8 -3L0 -10L8 -3"/></g>
+  </svg></template>
   <script src="cursor-ui.js"></script>
 </body>
 </html>

@@ -54,7 +54,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Na pasta do projeto**, **Atualizar** baixa a versão nova e reabre o app. Se as dependências mudaram, uma janela de terminal mostra a instalação antes de reabrir.
   - O da legenda some em 30 segundos e volta em 4 horas ou quando o app for aberto de novo. Durante uma sessão, o da tela espera ela acabar.
   - Na pasta do projeto, mudanças feitas e ainda não enviadas ao GitHub nunca são descartadas: se atrapalharem, o app avisa e não atualiza.
-- **Cursor do assistente**: uma seta laranja, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com um anel. É só um desenho: não recebe cliques e não aparece nas capturas.
+- **Cursor do assistente**: uma seta preta e verde-limão, com três barras de voz na cauda, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com uma mira (azul no botão direito). É só um desenho: não recebe cliques e não aparece nas capturas.
 - **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece na legenda (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até a legenda, o assistente espera você clicar.
 - **Confirmação**: aparece num cartão, onde tapa menos conteúdo e sem cobrir o ponto da ação quando há espaço, e some quando você responde. Quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.

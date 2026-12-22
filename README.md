@@ -2,7 +2,12 @@
 
 Assistente de voz que controla o computador. Nasceu dentro do 2M Prompt e hoje é um programa independente.
 
-## Abrir
+## Instalar
+Baixe o [2M-Listen-Instalador.exe](https://github.com/marcoantonio567/2m-listen-downloads/releases/latest/download/2M-Listen-Instalador.exe) e abra. Não pede administrador, e as atualizações chegam sozinhas.
+O instalador não tem assinatura digital, então o Windows pode avisar que não o reconhece: **Mais informações → Executar assim mesmo**.
+Também é preciso ter uma das IAs, como descrito a seguir.
+
+## Abrir pela pasta do projeto
 Precisa do Windows 10 ou 11, do Node.js e de pelo menos uma das IAs, instalada e conectada à sua conta: Claude Code (`claude` no PATH) ou Codex (`codex` no PATH, conectado com `codex login`).
 Para os avisos de atualização, também do Git, com acesso ao repositório.
 
@@ -12,6 +17,7 @@ npm start
 ```
 
 `npm run instalar` cria os atalhos na Área de Trabalho e no Menu Iniciar; `npm run desinstalar` os remove.
+O app instalado usa os mesmos atalhos, dados e configurações da pasta do projeto, e só um dos dois fica aberto por vez.
 
 ## Como usar
 Nada fica fixo na tela. O 2M Listen mora no **ícone perto do relógio** do Windows (se ele não aparecer, abra a setinha **^** e arraste-o para fora).
@@ -44,9 +50,10 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - **Bloco de Notas, para textos compridos**: uma lista, um resumo ou um rascunho que você pediu abre lá, onde dá para rolar, copiar e usar o leitor de tela. Se uma resposta não couber na legenda, use **Ler no Bloco de Notas** ou diga “mostre a resposta no bloco de notas”.
   Ele não é usado para tudo porque toma o foco do programa em uso. Os 20 últimos textos ficam em `assistente-textos`; para guardar um, use **Salvar como**.
 - **Atualização**: quando há uma versão mais nova que a que está em uso, um aviso com o botão **Atualizar** passa pela legenda e fica no painel e no menu do ícone. O app confere ao abrir e a cada 30 minutos.
-  - **Atualizar** baixa a versão nova e reabre o app. Se as dependências mudaram, uma janela de terminal mostra a instalação antes de reabrir.
+  - **No app instalado**, o aviso aparece com a versão nova já baixada. **Atualizar** mostra o andamento e reabre o app; sem clicar, ela é instalada quando você fechar o app.
+  - **Na pasta do projeto**, **Atualizar** baixa a versão nova e reabre o app. Se as dependências mudaram, uma janela de terminal mostra a instalação antes de reabrir.
   - O da legenda some em 30 segundos e volta em 4 horas ou quando o app for aberto de novo. Durante uma sessão, o da tela espera ela acabar.
-  - Mudanças feitas na pasta e ainda não enviadas ao GitHub nunca são descartadas: se atrapalharem, o app avisa e não atualiza.
+  - Na pasta do projeto, mudanças feitas e ainda não enviadas ao GitHub nunca são descartadas: se atrapalharem, o app avisa e não atualiza.
 - **Cursor do assistente**: uma seta laranja, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com um anel. É só um desenho: não recebe cliques e não aparece nas capturas.
 - **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece na legenda (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até a legenda, o assistente espera você clicar.
@@ -126,7 +133,10 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/offer.js`: separa o resultado da sugestão de próximo passo e do elemento apontado (`[apontar]`) e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/approve-keys.js`: Enter e Esc na confirmação. `assistant/cursor.js`: a seta na tela.
-- `assistant/update.js`: compara as versões e atualiza a pasta (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
-- **Publicar uma versão**: aumente o número com `npm version minor --no-git-tag-version` (ou `patch`), faça o commit e o push na `main`. Sem número novo, ninguém é avisado.
+- `assistant/update.js`: a atualização. No app instalado, pelo repositório de downloads (`electron-updater`); na pasta, pelo Git (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
+- `electron-builder.yml` e `build/`: o instalador e as imagens dele. `npm run empacotar` gera `dist/2M-Listen-Instalador.exe`.
+- **Publicar uma versão**: faça o push na `main`. O GitHub (`.github/workflows/publicar.yml`) roda os testes, monta o instalador e publica em [2m-listen-downloads](https://github.com/marcoantonio567/2m-listen-downloads), que é público; o código continua privado. Mudanças só no README ou em `test/` não publicam.
+  - **Número**: aumente com `npm version minor --no-git-tag-version` (ou `patch`). Sem isso, o robô soma 1 ao último número publicado, mas quem usa a pasta do projeto não é avisado.
+  - **Segredo `DOWNLOADS_TOKEN`** (Settings → Secrets and variables → Actions): um token *fine-grained* só do `2m-listen-downloads`, com *Contents: Read and write*. Quando ele vencer, a publicação falha até ser trocado.
 - `assistant/messages.js`: o que aparece na legenda e por quanto tempo. `assistant/place.js`: onde ela, a pergunta e a confirmação aparecem. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações. `assistant/notes.js`: o Bloco de Notas.
 - `npm test` roda os testes. `npm run telas` abre as janelas de verdade, com a IA e o microfone simulados, e confere cada uma.

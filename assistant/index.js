@@ -17,7 +17,7 @@ const { Permissions } = require('./permissions');
 const { Models } = require('./models');
 const { Notes } = require('./notes');
 const { Runs } = require('./runs');
-const { Updater } = require('./update');
+const { Updater, Installed } = require('./update');
 const { fetchModels } = require('./codex');
 const { exact } = require('./quick');
 const { execFile, spawn } = require('child_process');
@@ -340,6 +340,7 @@ async function applyUpdate() {
 }
 function restart(install) {
   if (session) session.stop();
+  if (typeof install === 'function') return install(); // o app instalado: o instalador fecha e abre de novo
   if (!install) app.relaunch();
   else {
     const extra = process.argv.slice(1).filter(a => a.startsWith('--')).map(a => ` "${a}"`).join('');
@@ -617,7 +618,8 @@ function init(d) {
   });
   screen.on('display-metrics-changed', arrange);
   screen.on('display-removed', arrange);
-  updater = new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
+  updater = app.isPackaged ? new Installed({ feed: require('electron-updater').autoUpdater, running: app.getVersion(), onChange: onUpdate })
+    : new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
   setEnabled(cfg.enabled);
   updater.check();
   setInterval(() => { if (!updating) updater.check(); }, CHECK_EVERY);

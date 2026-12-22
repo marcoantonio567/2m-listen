@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 
-const SRC = path.join(__dirname, 'helper.cs');
+const SRC = path.join(__dirname, 'helper.cs').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked'); // no app instalado, fica fora do pacote para o compilador ler
 
 function build(outDir) {
   const version = crypto.createHash('sha1').update(fs.readFileSync(SRC)).digest('hex').slice(0, 12);

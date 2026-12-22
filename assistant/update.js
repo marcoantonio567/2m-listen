@@ -1,4 +1,4 @@
-// Aviso de versão nova. O app roda direto da pasta do projeto, então a atualização vem do próprio repositório:
+// Aviso de versão nova. O app instalado se atualiza pelo GitHub (Installed, no fim). Na pasta do projeto, a atualização vem do próprio repositório:
 // compara o "version" do package.json que está em uso com o da pasta e com o da branch main no GitHub.
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -58,4 +58,29 @@ class Updater {
   }
 }
 
-module.exports = { Updater, newer };
+// O app instalado: a versão nova vem do repositório público de downloads (electron-builder.yml). Ela é baixada em segundo plano e só então avisada,
+// para o botão Atualizar ser imediato. Se o usuário não clicar, ela é instalada quando ele fechar o app.
+// feed: o autoUpdater do electron-updater, que confere o arquivo baixado (sha512) antes de instalar
+class Installed {
+  constructor({ feed, running, onChange = () => {} }) {
+    Object.assign(this, { feed, running, onChange });
+    this.next = ''; this.busy = false;
+  }
+  async check() {
+    if (this.busy) return this.next; // ainda baixando
+    this.busy = true;
+    try {
+      const r = await this.feed.checkForUpdates();
+      if (r?.isUpdateAvailable) { await r.downloadPromise; this.next = r.updateInfo.version; }
+    } catch {} // sem internet ou download interrompido: tenta de novo na próxima conferência
+    this.busy = false;
+    this.onChange();
+    return this.next;
+  }
+  async apply() {
+    if (!this.next) return { ok: false, text: 'O 2M Listen já está na versão mais nova.' };
+    return { ok: true, install: () => this.feed.quitAndInstall(false, true) }; // mostra o andamento, sem perguntas, e abre o app de novo (build/instalador.nsh)
+  }
+}
+
+module.exports = { Updater, Installed, newer };

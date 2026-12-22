@@ -1,6 +1,6 @@
 {
   "name": "2m-listen",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Assistente de voz que controla o computador",
   "main": "main.js",
   "scripts": {
@@ -11,19 +11,18 @@
     "medir": "node scripts/medir.js",
     "instalar": "electron scripts/instalar.js",
     "desinstalar": "electron scripts/instalar.js --remover",
-    "telas": "electron scripts/telas.js"
+    "telas": "electron scripts/telas.js",
+    "empacotar": "electron-builder --win --publish never"
   },
-  "author": "",
+  "author": "2M Software",
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "@lydell/node-pty": "^1.2.0-beta.18",
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/addon-web-links": "^0.12.0",
-    "@xterm/xterm": "^6.0.0",
+    "electron-updater": "^6.8.11",
     "sherpa-onnx-node": "2.0.4"
   },
   "productName": "2M Listen"

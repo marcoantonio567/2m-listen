@@ -4,7 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { Updater, newer } = require('../assistant/update');
+const { Updater, Installed, newer } = require('../assistant/update');
+const { nextVersion } = require('../scripts/versao');
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
 const write = (dir, version, lock = 'a') => { fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version })); fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ version, packages: { '': { version, dependencies: { x: '*' } }, 'node_modules/x': { version: lock } } })); };
@@ -61,4 +62,31 @@ test('sem internet ou sem Git, não avisa nem quebra', async (t) => {
   const { user } = setup(t);
   const u = new Updater({ root: user, git: async () => { throw new Error('offline'); } });
   assert.strictEqual(await u.check(), '');
+});
+
+test('app instalado: avisa só depois de baixar e o botão instala', async () => {
+  let ready, installed = null, changes = 0;
+  const feed = { checkForUpdates: async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.6.1' }, downloadPromise: new Promise(r => { ready = r; }) }), quitAndInstall: (...a) => { installed = a; } };
+  const u = new Installed({ feed, running: '1.6.0', onChange: () => changes++ });
+  assert.strictEqual((await u.apply()).ok, false);
+  const checking = u.check(); await new Promise(setImmediate);
+  assert.strictEqual(await u.check(), ''); assert.strictEqual(changes, 0); // ainda baixando
+  ready([]); assert.strictEqual(await checking, '1.6.1'); assert.strictEqual(changes, 1);
+  const r = await u.apply(); assert.ok(r.ok); r.install();
+  assert.deepStrictEqual(installed, [false, true]);
+});
+test('app instalado: sem novidade, sem internet ou com o download interrompido, não avisa e tenta de novo depois', async () => {
+  const answers = [async () => ({ isUpdateAvailable: false, updateInfo: { version: '1.6.0' } }), async () => { throw new Error('offline'); },
+    async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.6.1' }, downloadPromise: Promise.reject(new Error('caiu')) }), async () => null,
+    async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.6.1' }, downloadPromise: Promise.resolve([]) })];
+  const u = new Installed({ feed: { checkForUpdates: () => answers.shift()() }, running: '1.6.0' });
+  for (let i = 0; i < 4; i++) assert.strictEqual(await u.check(), '');
+  assert.strictEqual(await u.check(), '1.6.1');
+});
+test('número ao publicar: o do package.json, se for maior; senão, soma um ao último publicado', () => {
+  assert.strictEqual(nextVersion('1.6.0', ''), '1.6.0');
+  assert.strictEqual(nextVersion('1.7.0', 'v1.6.9'), '1.7.0');
+  assert.strictEqual(nextVersion('1.6.0', 'v1.6.0'), '1.6.1');
+  assert.strictEqual(nextVersion('1.6.0', 'v1.6.9'), '1.6.10');
+  assert.throws(() => nextVersion('1.6.0', 'beta'));
 });

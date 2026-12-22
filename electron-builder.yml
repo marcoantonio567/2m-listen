@@ -1,0 +1,41 @@
+# O instalador para Windows. "npm run empacotar" gera dist/2M-Listen-Instalador.exe; quem publica é .github/workflows/publicar.yml.
+appId: br.local.2mlisten # o mesmo do main.js: junta a janela ao atalho na barra de tarefas
+productName: 2M Listen
+copyright: 2M Software
+files:
+  - main.js
+  - package.json
+  - icon.ico
+  - assistant/**
+  - vendor/LICENSE-sherpa-onnx.txt
+  - '!**/*.old' # DLL antiga, deixada pelo scripts/voz.js
+asarUnpack:
+  - assistant/helper.cs # quem lê é o compilador do Windows, que não enxerga dentro do pacote
+  - node_modules/sherpa-onnx-win-x64/**
+npmRebuild: false
+electronLanguages: [pt-BR, en-US]
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: icon.ico
+nsis:
+  # com janela de boas-vindas, andamento e conclusão; só para o usuário atual, para instalar e atualizar sem pedir administrador
+  oneClick: false
+  perMachine: false
+  include: build/instalador.nsh
+  installerLanguages: [pt_BR]
+  language: '1046'
+  installerIcon: icon.ico
+  uninstallerIcon: icon.ico
+  installerHeaderIcon: icon.ico
+  installerSidebar: build/lateral.bmp
+  uninstallerSidebar: build/lateral.bmp
+  installerHeader: build/topo.bmp
+  createDesktopShortcut: true
+  runAfterFinish: true
+  uninstallDisplayName: 2M Listen
+  artifactName: 2M-Listen-Instalador.${ext} # sem a versão: o link de download é sempre o mesmo
+# De onde o app instalado busca as atualizações. É público; o código fica no repositório privado.
+publish:
+  provider: github
+  owner: marcoantonio567
+  repo: 2m-listen-downloads

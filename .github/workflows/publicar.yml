@@ -1,0 +1,47 @@
+# A cada push na main: testa, monta o instalador e publica no repositório de downloads, de onde os apps instalados se atualizam.
+# Precisa do segredo DOWNLOADS_TOKEN (README, "Publicar uma versão").
+name: Publicar
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md', 'test/**'] # não mudam nada para quem usa
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publicar # um de cada vez, para duas versões não disputarem o mesmo número
+jobs:
+  publicar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOWNLOADS: marcoantonio567/2m-listen-downloads
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Escolher o número da versão
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Falta o segredo DOWNLOADS_TOKEN neste repositório."; exit 1; fi
+          LAST=$(gh api "repos/$DOWNLOADS/releases?per_page=1" --jq '.[0].tag_name // ""')
+          VERSION=$(node scripts/versao.js "$LAST")
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: npm run empacotar
+      # o gh só torna a versão pública depois de enviar todos os arquivos: ninguém baixa pela metade
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: |
+          gh release create "v$VERSION" --repo "$DOWNLOADS" --latest --title "2M Listen $VERSION" \
+            --notes "Baixe e abra o **2M-Listen-Instalador.exe**. Quem já tem o 2M Listen instalado recebe esta versão sozinho." \
+            dist/2M-Listen-Instalador.exe dist/2M-Listen-Instalador.exe.blockmap dist/latest.yml

@@ -87,6 +87,11 @@ summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #config li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
 #config li div { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
 #config li small { display: block; color: var(--muted); }
+#config li.edit { display: block; }
+#config li.edit label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 12.5px; }
+#config li input { display: block; width: 100%; margin-top: 3px; font: inherit; font-size: 13.5px; color: var(--text); background: #13161a; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
+#config li .side { flex: none; display: flex; flex-direction: column; gap: 6px; }
+#config li small.risk { color: #f08a8a; }
 #partial { padding: 0 12px 6px; color: var(--muted); font-style: italic; }
 #partial:empty { display: none; }
 #vu { height: 4px; margin: 0 10px 8px; border-radius: 2px; background: var(--panel-2); display: none; }

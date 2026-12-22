@@ -11,7 +11,7 @@
     <header id="head">
       <span class="dot"></span>
       <b id="status" role="status">Assistente parado</b>
-      <button id="btn-cfg" title="Configurações: modelo do Codex, diagnóstico e permissões liberadas" aria-label="Configurações" aria-pressed="false">⚙</button>
+      <button id="btn-cfg" title="Configurações: comandos lembrados, modelo do Codex, diagnóstico e permissões liberadas" aria-label="Configurações" aria-pressed="false">⚙</button>
       <button id="btn-sounds" title="Toques: avisam quando você pode falar, quando terminou e quando precisa de você" aria-label="Toques">🔔</button>
       <button id="btn-min" title="Recolher" aria-label="Recolher">—</button>
     </header>
@@ -45,6 +45,10 @@
           <ul id="runs-list"></ul>
           <div class="row"><button id="runs-clear">Limpar registro</button></div>
         </details>
+        <h2 id="cmd-title">Comandos lembrados</h2>
+        <p id="cmd-note"></p>
+        <ul id="cmd-list" aria-labelledby="cmd-title"></ul>
+        <div class="row"><button id="cmd-all">Esquecer todos</button></div>
         <h2 id="cfg-title">Permissões liberadas</h2>
         <p id="cfg-note"></p>
         <ul id="cfg-list" aria-labelledby="cfg-title"></ul>

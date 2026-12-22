@@ -206,6 +206,7 @@ class Codex {
     else if (m.method === 'item/started') this.onItem(p.item);
     else if (m.method === 'item/completed') {
       this.items.delete(p.item.id);
+      if (p.item.type === 'mcpToolCall' && (p.item.error || p.item.status === 'failed')) this.failed(p.item.id);
       if (p.item.type === 'agentMessage' && p.item.text.trim()) this.say({ type: 'text', text: p.item.text });
     }
   }
@@ -215,6 +216,8 @@ class Codex {
     this.notice(`O Codex trocou o modelo neste pedido: de ${this.models.label(fromModel)} para ${this.models.label(toModel)}.${why === 'highRiskCyberActivity' ? ' Motivo informado: proteção contra atividade cibernética de alto risco.' : ''}`);
     this.models.onChange();
   }
+  // permitida, mas não deu certo
+  failed(id) { this.d.emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true }] } }); }
   say(block) { this.d.emit({ type: 'assistant', message: { content: [block] } }); }
   // início e fim de cada resposta do modelo, para o registro de tempos e para o session.js saber quando perguntar
   model(type) {
@@ -277,7 +280,7 @@ class Codex {
     this.say({ type: 'tool_use', id: p.callId, name: p.tool, input });
     if (!await this.allowed(p.tool, input, p.callId, turn)) throw new Error('O usuário recusou esta ação. Não tente por outro caminho.');
     if (turn.abort.signal.aborted) throw new Error('Interrompido pelo usuário.');
-    return this.files.run(p.tool, input, turn.abort.signal);
+    try { return await this.files.run(p.tool, input, turn.abort.signal); } catch (e) { if (this.turn === turn) this.failed(p.callId); throw e; }
   }
   // A ferramenta é a que foi anunciada com estes mesmos dados. Sem certeza de qual é, vai sem o nome padrão: o gate.js trata como risco.
   connector(meta, turn) {

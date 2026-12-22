@@ -38,7 +38,13 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Ver e revogar**: botão **⚙** do painel, ou botão direito no botão flutuante → **Permissões liberadas**.
 - **Rapidez**: o assistente lê os botões e campos da janela em uso pela acessibilidade do Windows, faz vários passos por resposta e só usa imagem quando o programa não descreve os próprios controles.
 - **Receitas**: uma tarefa que deu certo é repetida sem consultar o Claude quando você faz o mesmo pedido, com as mesmas confirmações. Se algo na tela estiver diferente, o Claude assume e a receita antiga é descartada.
-  Só vira receita o que você disse por inteiro: pedidos que dependem do dia, da conversa ou de conectores continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
+  Só vira receita o que você disse por inteiro: pedidos que falam de senha ou código, ou que dependem do dia, da conversa ou de conectores, continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
+- **Lembre deste comando**: diga isso depois de uma tarefa que deu certo (ou “…e lembre deste comando” no próprio pedido) e o app guarda a frase, o que foi feito, os parâmetros e as respostas que você deu. Na próxima vez, mesmo em outra sessão, ele não repete as perguntas.
+  - **Atalho**: “lembre deste comando: quando eu disser relatório, abra a planilha de vendas”.
+  - **Pergunta só o que mudou**: se a tarefa foi feita na janela em uso e agora você está em outro programa, pergunta onde fazer; se o destino de uma alteração não é o da outra vez, pergunta mesmo que ela esteja em “Permitir sempre”. Uma frase parecida (“…para o Pedro”) serve só de referência.
+  - **É memória, não autorização**: ação de risco mostra o efeito e o destino e pede confirmação a cada execução. Numa sequência, cada uma tem a sua confirmação. O que já foi de risco continua sendo, mesmo que a IA esqueça de marcar.
+  - **O que não é guardado**: senhas, códigos, chaves, números de cartão e CPF; pedidos que falam disso; textos que você não ditou, como os que vieram da tela ou da IA; tarefas interrompidas, recusadas ou com erro. O app diz o que ficou de fora. O filtro de segredos reconhece formatos e palavras conhecidos: não dite segredos num comando que vai guardar.
+  - **Listar, editar e esquecer**: em **⚙ → Comandos lembrados** ou por voz: “quais comandos você lembra?”, “edite o comando relatório”, “mude a frase do comando relatório para vendas”, “no comando relatório, troque o destinatário por ana@exemplo.com”, “esqueça o comando relatório”, “esqueça todos os comandos”. Esquecer ou mudar um comando também descarta a receita dele.
 - **Só português**: o reconhecimento de voz é fixo em português, sem detectar o idioma e sem traduzir. As respostas e os avisos também saem em português do Brasil. Nomes de programas e termos em inglês (Edge, Discord, Claude) ficam como você disse.
 - **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 955 MB) e apaga o antigo, se houver.
   Com o microfone ligado, ele usa por volta de 1,3 GB de memória.
@@ -56,7 +62,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Não entendi**: duas notas iguais; repita. **Interrompido**: duas notas descendo. **Erro**: duas notas quase iguais, descendo. **Sessão encerrada**: três notas descendo.
   O botão **🔔** do painel liga e desliga. Para mudar os sons, edite `SOUNDS` em `assistant/cues.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
-- Botão direito no botão flutuante: escolher a IA, o modelo e o esforço, ver as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
+- Botão direito no botão flutuante: escolher a IA, o modelo e o esforço, ver os comandos lembrados e as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
 ## Dados e privacidade
 Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
@@ -64,6 +70,7 @@ Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da 
 Tudo fica em `%APPDATA%\2M Listen`:
 - `assistente.json`: IA, modelo de cada uma, esforço e última lista de modelos do Codex, toques ligados ou não e posição do botão.
 - `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
+- `assistente-comandos.json`: os comandos que você pediu para lembrar. Quando você usa um deles, ou diz uma frase parecida, o que foi guardado vai junto com o pedido para a IA.
 - `assistente-permissoes.json`: o que você liberou com “Permitir sempre”.
 - `assistente-tempos.jsonl`: duração de cada etapa dos pedidos, sem o conteúdo deles. `npm run tempos` mostra o resumo por dia.
 - `assistente-execucoes.jsonl`: por pedido a uma IA, o horário, um ID aleatório, o provedor, o modelo e o esforço solicitados, anotados na sessão e confirmados, a fonte da confirmação, a duração e o resultado. Sem áudio, pedidos, respostas ou mensagens de erro. Ao passar de 256 KB, a metade mais antiga sai; para apagar tudo, **⚙ → Registro de execuções → Limpar registro**.
@@ -76,6 +83,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/codex.js`: traduz o protocolo do Claude Code para o do Codex (`codex app-server`). `assistant/files.js`: arquivos e PowerShell no Codex, no lugar do terminal dele, que fica desligado para que tudo passe pelo `gate.js`.
 - `assistant/models.js`: escolha de modelo e esforço, comandos de voz sobre isso e diagnóstico. `assistant/runs.js`: registro das execuções.
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
+- `assistant/commands.js`: os comandos lembrados: o que pode ser gravado, quando vale de novo e as frases que os controlam.
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache 2.0), com o idioma fixo em `LANGUAGE`.
 - `vendor/` e `scripts/voz.js`: uma DLL oficial da sherpa-onnx mais nova que a do npm, necessária para esse modelo e posta no lugar pelo `npm install`. Saem quando houver uma versão nova no npm. `assistant/pt.js`: erros em inglês viram avisos em português.
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.

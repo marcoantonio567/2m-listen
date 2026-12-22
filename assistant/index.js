@@ -8,6 +8,7 @@ const { Messages, fromEvent, place, beside, around } = require('./messages');
 const { createCursor } = require('./cursor');
 const { Cues } = require('./cues');
 const { Recipes } = require('./recipes');
+const { Commands } = require('./commands');
 const { Timings } = require('./timings');
 const { Permissions } = require('./permissions');
 const { Models } = require('./models');
@@ -246,7 +247,7 @@ async function resolve(target) {
 }
 
 // ---------------------------------------------------------------- tarefas aprendidas e tempos
-let recipes = null, permissions = null, models = null;
+let recipes = null, permissions = null, models = null, commands = null;
 function revoke(change) {
   // na memória já deixou de valer; se não gravar, voltaria ao reabrir o app: o usuário precisa saber
   try { change(); } catch (e) { send({ type: 'log', kind: 'erro', text: 'A permissão foi revogada só até fechar o app; não consegui salvar: ' + e.message }); }
@@ -264,6 +265,7 @@ function setEngine(engine) {
   send({ type: 'engine', engine }); send({ type: 'models' });
 }
 const showConfig = () => { setOpen(true); send({ type: 'config' }); };
+const showCommands = () => { setOpen(true); send({ type: 'config', at: 'cmd-title' }); };
 // no Codex a escolha é de modelo e esforço, e vale já no próximo pedido (models.js)
 function modelMenu() {
   if (cfg.engine !== 'codex') return [{ label: 'Modelo do Claude (vale na próxima sessão)', submenu: MODELS.map(([model, label]) => ({ label, type: 'radio', checked: cfg.model === model, click: () => { cfg.model = model; saveCfg(); send({ type: 'models' }); } })) }];
@@ -312,6 +314,7 @@ function startSession() {
     cursor,
     resolve,
     recipes,
+    commands,
     permissions,
     timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
@@ -323,6 +326,7 @@ function startSession() {
       if (ev.type === 'stopped') { globalShortcut.unregister(STOP_KEY); if (ev.reason && !open) setOpen(true); }
       if (ev.type === 'stopped') { models.claude = null; send({ type: 'models' }); }
       if (ev.type === 'ask') showAsk(ev.ask);
+      if (ev.type === 'config') setOpen(true); // “edite o comando…”
       if (ev.type === 'stopped') closeAsk();
       send(ev);
       announce(ev);
@@ -351,6 +355,10 @@ const actions = {
   clearRuns: () => { try { models.clearRuns(); return { ok: true, text: 'Registro de execuções apagado.' }; } catch (e) { return { ok: false, text: 'Não consegui apagar o registro: ' + e.message }; } },
   revoke: (key) => revoke(() => permissions.revoke(key)),
   revokeAll: () => revoke(() => permissions.clear()),
+  commands: () => commands.view(),
+  editCommand: (id, change) => { setFocusable(false); return commands.edit(id, change && typeof change === 'object' ? change : {}); },
+  forgetCommand: (id) => commands.forget(id),
+  forgetCommands: () => commands.clear(),
   sounds: (on) => { cfg.sounds = !!on; saveCfg(); if (on && session) session.cued(); }, // ao ligar, a janela toca uma amostra
   open: (v) => setOpen(!!v),
   focus: () => setFocusable(true),
@@ -366,6 +374,7 @@ const actions = {
   menu: () => Menu.buildFromTemplate([
     { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
     ...modelMenu(),
+    { label: `Comandos lembrados (${commands.size})…`, click: showCommands },
     { label: `Permissões liberadas (${permissions.size})…`, click: showConfig },
     { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
     { type: 'separator' },
@@ -381,6 +390,7 @@ function init(d) {
   permissions = new Permissions(path.join(app.getPath('userData'), 'assistente-permissoes.json'));
   models = new Models({ cfg, save: saveCfg, runs: new Runs(path.join(app.getPath('userData'), 'assistente-execucoes.jsonl')), onChange: () => send({ type: 'models' }) });
   recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
+  commands = new Commands(path.join(app.getPath('userData'), 'assistente-comandos.json'), { recipes, onChange: () => send({ type: 'commands' }) }); // %APPDATA% é de cada usuário do Windows
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;
     if (askWin && e.sender === askWin.webContents) return Object.hasOwn(askActions, name) ? askActions[name](...args) : null;

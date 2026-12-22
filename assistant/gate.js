@@ -157,4 +157,7 @@ function stopThen(text) {
   return m ? m[1] : null;
 }
 
-module.exports = { stopThen, forClick, forKeys, forText, forOpenFile, forTool, voiceCommand, normKeys };
+// a palavra fala de uma ação de risco? (commands.js: uma resposta assim é autorização, não preferência)
+const isRisky = (text) => RISKY.test(plain(text));
+
+module.exports = { isRisky, stopThen, forClick, forKeys, forText, forOpenFile, forTool, voiceCommand, normKeys };

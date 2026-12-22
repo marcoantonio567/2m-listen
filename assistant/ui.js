@@ -130,7 +130,7 @@ async function refreshModels() {
 function showConfig(on) {
   $('config').hidden = !on; $('log').hidden = on;
   $('btn-cfg').setAttribute('aria-pressed', on);
-  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); loadModels(); loadConfig(); }
+  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); editing = ''; return Promise.all([loadModels(), loadConfig(), loadCommands()]); }
 }
 async function loadConfig() {
   const list = await act('permissions');
@@ -145,12 +145,64 @@ async function loadConfig() {
     return li;
   }));
 }
+// ------------------------------------------------------------ configurações: comandos lembrados (commands.js)
+let editing = ''; // o que está sendo editado: a lista não é redesenhada por cima do que se escreve
+async function loadCommands(edit = editing) {
+  editing = edit;
+  const list = await act('commands');
+  if (!list.some(c => c.id === editing)) editing = '';
+  $('cmd-note').textContent = list.length ? 'Ficam só neste computador, no seu usuário do Windows. São lembranças, não autorizações: ação de risco pede confirmação toda vez.' : 'Nenhum. Depois de uma tarefa que deu certo, diga “lembre deste comando”.';
+  $('cmd-all').hidden = !list.length; calm($('cmd-all'), 'Esquecer todos');
+  $('cmd-list').replaceChildren(...list.map((c, i) => (c.id === editing ? commandForm(c) : commandItem(c, i))));
+  if (editing) $('cmd-list').querySelector('.edit').scrollIntoView();
+}
+function commandItem(c, i) {
+  const li = el('li'), text = el('div', `${i + 1}. “${c.frase}”`), side = el('div', '', 'side'), edit = el('button', 'Editar'), forget = el('button', 'Esquecer');
+  if (c.pedido !== c.frase) text.append(el('small', 'Faz: ' + c.pedido));
+  if (c.resumo) text.append(el('small', 'Da outra vez: ' + c.resumo));
+  if (c.contexto) text.append(el('small', 'Vale no programa: ' + c.contexto));
+  if (c.faltou.length) text.append(el('small', 'Não guardado: ' + c.faltou.join(', ')));
+  if (c.risco) text.append(el('small', 'Tem ação de risco: sempre pede confirmação', 'risk'));
+  edit.setAttribute('aria-label', 'Editar: ' + c.frase); forget.setAttribute('aria-label', 'Esquecer: ' + c.frase);
+  edit.onclick = () => loadCommands(c.id);
+  forget.onclick = async () => tell(await act('forgetCommand', c.id));
+  side.append(edit, forget); li.append(text, side);
+  return li;
+}
+function commandForm(c) {
+  const li = el('li', '', 'edit'), row = el('div', '', 'row'), cancel = el('button', 'Cancelar'), save = el('button', 'Salvar', 'primary');
+  const field = (name, value) => {
+    const label = el('label', name), input = document.createElement('input');
+    input.type = 'text'; input.value = value; input.maxLength = 1000;
+    input.addEventListener('pointerdown', () => act('focus')); // só agora tira o foco do programa em uso
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); if (e.key === 'Escape') cancel.click(); });
+    label.append(input); li.append(label);
+    return input;
+  };
+  const frase = field('Quando eu disser', c.frase), pedido = field('Faça', c.pedido), rest = c.campos.map(f => [f, field(f.nome, f.valor)]);
+  if (c.campos.length) li.append(el('small', 'Deixe um campo vazio para apagá-lo. Mudar o que o comando faz apaga os detalhes guardados.'));
+  cancel.onclick = () => loadCommands('');
+  save.onclick = async () => {
+    // só o que mudou
+    const change = { campos: Object.fromEntries(rest.filter(([f, i]) => i.value.trim() !== f.valor).map(([f, i]) => [f.id, i.value])) };
+    if (frase.value !== c.frase) change.frase = frase.value;
+    if (pedido.value !== c.pedido) change.pedido = pedido.value;
+    const r = await act('editCommand', c.id, change);
+    tell(r);
+    if (r.ok) loadCommands('');
+  };
+  row.append(cancel, save); li.append(row);
+  return li;
+}
+// apagar tudo pede um segundo clique
+function calm(b, text) { clearTimeout(b.timer); b.dataset.sure = ''; b.textContent = text; }
 function setOpen(open) { document.body.classList.toggle('open', open); $('panel').hidden = !open; $('log').scrollTop = $('log').scrollHeight; }
 
 window.assistant.onEvent((ev) => {
   if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); }
   else if (ev.type === 'open') setOpen(ev.open);
-  else if (ev.type === 'config') showConfig(true);
+  else if (ev.type === 'config') { const shown = showConfig(true); shown.then(() => (ev.command ? loadCommands(ev.command) : ev.at && $(ev.at).scrollIntoView())); }
+  else if (ev.type === 'commands') { if (!$('config').hidden && !editing) loadCommands(); }
   else if (ev.type === 'engine') showEngine(ev.engine);
   else if (ev.type === 'models') loadModels();
   else if (ev.type === 'permissions') { if (!$('config').hidden) loadConfig(); }
@@ -199,6 +251,11 @@ $('using').onclick = () => showConfig(true);
 $('mdl-refresh').onclick = refreshModels;
 $('mdl-reset').onclick = async () => tell(await act('resetModel'));
 $('runs-clear').onclick = async () => tell(await act('clearRuns'));
+$('cmd-all').onclick = async (e) => {
+  const b = e.target;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Clique de novo para esquecer todos'; b.timer = setTimeout(() => calm(b, 'Esquecer todos'), 4000); return; }
+  editing = ''; tell(await act('forgetCommands')); loadCommands('');
+};
 $('cfg-all').onclick = async () => { await act('revokeAll'); loadConfig(); };
 $('text').addEventListener('pointerdown', () => act('focus'));
 $('text').addEventListener('keydown', (e) => {

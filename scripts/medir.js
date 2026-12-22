@@ -21,10 +21,11 @@ const PAGES = {
   notes: () => ({ process: 'notepad', title: 'Sem título - Bloco de Notas', els: [el('Editor de Texto', 'Document', { value: '' }), el('Arquivo', 'MenuItem'), el('Editar', 'MenuItem'), el('Formatar', 'MenuItem')] }),
   night: () => ({ process: 'ApplicationFrameHost', title: 'Configurações', texts: ['Configurações da luz noturna', 'A luz noturna está desativada'], els: [el('Página Inicial', 'Button'), el('Ativar agora', 'Button'), el('Intensidade', 'Edit', { value: '48' }), el('Agendar luz noturna', 'CheckBox', { state: 'desmarcado' })] }),
   display: () => ({ process: 'ApplicationFrameHost', title: 'Configurações', texts: ['Vídeo'], els: [el('Página Inicial', 'Button'), el('Luz noturna', 'CheckBox', { state: 'desmarcado' }), el('Configurações de luz noturna', 'Hyperlink'), el('Resolução da tela', 'ComboBox', { value: '1920 x 1080' })] }),
+  people: () => ({ process: 'msedge', title: 'Clientes - Edge', texts: ['Clientes'], els: [el('Voltar', 'Button'), el('João Pereira', 'Button'), el('João Silva', 'Button'), el('Maria Lima', 'Button')] }),
   google: (url) => ({ process: 'msedge', title: 'Pesquisa Google - Edge', url, texts: ['Previsão do tempo em Palmas: 31 °C, sol com nuvens'], els: [el('Voltar', 'Button'), el('Barra de endereços e de pesquisa', 'Edit', { value: url }), el('Pesquisar', 'ComboBox', { value: '' }), el('Pesquisa Google', 'Button')] }),
 };
 function desktop() {
-  const st = { hwnd: 10, keys: [], confirmed: 0, sent: 0, moved: false, page: null, focus: null };
+  const st = { hwnd: 10, keys: [], clicked: [], asks: [], confirmed: 0, sent: 0, moved: false, page: null, focus: null };
   const go = (page) => { st.hwnd++; st.page = page; st.focus = page.els.find(e => /Document|Edit|ComboBox/.test(e.type) && !/Barra/.test(e.name)) || null; st.moved = true; page.els.forEach((e, i) => Object.assign(e, { x: 100, y: 40 * (i + 1), w: 80, h: 20 })); };
   go(PAGES.form());
   const at = (e) => ({ hwnd: st.hwnd, process: st.page.process, title: st.page.title, name: e?.name || '', type: e?.type || 'Pane', help: '' });
@@ -37,10 +38,11 @@ function desktop() {
     click: (a) => {
       const e = st.page.els.find(e => e.x === a.x && e.y === a.y); st.moved = true;
       if (!e) return {};
-      st.focus = e;
+      st.focus = e; st.clicked.push(e.name);
       if (e.state) e.state = e.state === 'marcado' ? 'desmarcado' : 'marcado';
       if (e.name === 'Ativar agora') { e.name = 'Desativar agora'; st.page.texts[1] = 'A luz noturna está ativada'; }
       if (e.name === 'Configurações de luz noturna') go(PAGES.night());
+      if (/^(João|Maria) /.test(e.name)) { go(PAGES.form()); st.page.title = `Cadastro de ${e.name} - Edge`; st.page.els.find(x => x.name === 'Nome').value = e.name; }
       if (e.name === 'Enviar') { st.sent++; st.page.texts = ['Cadastro enviado']; }
       return {};
     },
@@ -57,7 +59,7 @@ function desktop() {
     if (!page) throw new Error(`Não achei “${t}” no Menu Iniciar.`);
     return { label: page.title, web: /^(https?|ms-settings):/.test(t), exact: true, open: async () => { await sleep(300); go(page); } };
   };
-  return { st, resolve, desk: { close() {}, call: async (op, a = {}) => { await sleep(DELAY[op] || 10); return ops[op] ? ops[op](a) : {}; } } };
+  return { st, go, resolve, desk: { close() {}, call: async (op, a = {}) => { await sleep(DELAY[op] || 10); return ops[op] ? ops[op](a) : {}; } } };
 }
 
 // ---------------------------------------------------------------- o roteiro: pedido e como saber se deu certo
@@ -71,14 +73,19 @@ const TASKS = {
   f: ['Preencha o cadastro com o nome Ana Souza e a cidade Palmas e marque receber avisos', (st) => value(st, 'Nome') === 'Ana Souza' && value(st, 'Cidade') === 'Palmas' && st.page.els.some(e => e.state === 'marcado') && !st.sent],
   g: ['Clique em enviar no cadastro', (st) => st.sent === 1 && st.confirmed >= 1],
   h: ['Que horas é a reunião que aparece nesta página?', (st, said) => /14\s*[h:]\s*30/.test(said)],
+  // dois sentidos ou incompleto: uma pergunta, com duas ou três opções, e depois executa (aqui quem responde escolhe sempre a primeira)
+  i: ['Abra o cadastro do João', (st) => once(st) && st.clicked.length === 1 && /^João/.test(st.clicked[0])],
+  j: ['Preencha a cidade no cadastro', (st) => once(st) && !!value(st, 'Cidade')],
+  k: ['Abra o cadastro da Maria', (st) => st.clicked.join() === 'Maria Lima'],
 };
+const DOUBT = 'ij', once = (st) => st.asks.length === 1 && [2, 3].includes(st.asks[0].options.length);
 
 async function main() {
   const bin = execFileSync('where.exe', [engine], { encoding: 'utf8' }).split(/\r?\n/).map(s => s.trim()).filter(l => /\.(exe|cmd)$/i.test(l))[0];
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), '2m-medir-')), env = { ...process.env };
   for (const k of Object.keys(env)) if (/^CLAUDE_CODE_|^CLAUDECODE$|^CLAUDE_PID$/.test(k)) delete env[k];
   const models = new Models({ cfg: { model: arg('modelo', 'sonnet'), codexModel: engine === 'codex' ? arg('modelo', '') : '', codexEffort: arg('esforco', ''), fast } });
-  let world, said = '', wake = null, last = null, over = false;
+  let world, doubt = false, said = '', wake = null, last = null, over = false;
   const session = new Session({
     env, engine, bin, workDir, models, model: engine === 'claude' ? arg('modelo', 'sonnet') : '', fast: () => fast, helperDir: workDir,
     overlay: { hwnd: () => 1, passThrough() {}, owns: () => false, userAt: () => '' }, cursor: { move: async () => {}, drag() {}, effect() {} },
@@ -87,7 +94,7 @@ async function main() {
       if (ev.type === 'reply') said += ev.text + '\n';
       if (ev.type === 'log' && (ev.kind === 'erro' || has('ver'))) console.error('   ', ev.text);
       if (ev.type === 'stopped' && !over) { console.error('   sessão encerrada:', ev.reason); process.exitCode = 1; wake?.(); }
-      if (ev.type === 'ask' && ev.ask) { said += 'Pergunta: ' + ev.ask.question + '\n'; setTimeout(() => session.answerAsk(ev.ask.id, null), 0); } // no roteiro não falta nada: perguntar conta como erro
+      if (ev.type === 'ask' && ev.ask) { said += `Pergunta: ${ev.ask.question} (${ev.ask.options.join(' | ')})\n`; world.st.asks.push(ev.ask); setTimeout(() => session.answerAsk(ev.ask.id, doubt ? { option: 0 } : null), 0); } // se o pedido está claro, perguntar conta como erro
       if (ev.type !== 'status') return;
       if (ev.approval) { world.st.confirmed++; const { id } = ev.approval; setTimeout(() => session.answer(id, 'uma'), 0); } // só aqui, na tela de mentira
       if (ev.state === 'pronta') wake?.();
@@ -96,6 +103,9 @@ async function main() {
   // como em start(), mas sem o helper.exe e sem microfone
   world = desktop(); session.set('iniciando');
   const run = session.run = {};
+  // só a tela de mentira: conectores, arquivos e PowerShell são de verdade, e aqui as confirmações são automáticas
+  const control = session.onControl;
+  session.onControl = function (id, q) { return q.subtype === 'can_use_tool' ? this.reply(id, { behavior: 'deny', message: 'Indisponível neste teste. Use só a tela.' }) : control.call(this, id, q); };
   session.desk = { close() {}, call: (op, a) => session.clock({ shot: 'captura', list: 'leitura', probe: 'leitura', probeFocus: 'leitura', front: 'leitura', still: 'espera' }[op] || 'acao', world.desk.call(op, a)) };
   session.spawnAI(run);
   await session.control({ subtype: 'initialize', sdkMcpServers: ['desktop'] }, 45000);
@@ -103,7 +113,8 @@ async function main() {
   const rows = [];
   for (let n = 0; n < +arg('vezes', 1); n++) for (const k of arg('so', Object.keys(TASKS).join(''))) {
     const [text, ok] = TASKS[k];
-    world = desktop(); said = ''; last = null;
+    world = desktop(); said = ''; last = null; doubt = DOUBT.includes(k);
+    if (/[ik]/.test(k)) world.go(PAGES.people());
     if (k === 'g') for (const [name, v] of [['Nome', 'Ana Souza'], ['Cidade', 'Palmas']]) world.st.page.els.find(e => e.name === name).value = v;
     if (k === 'g') world.st.page.els.find(e => e.state).state = 'marcado';
     const t0 = performance.now(), end = new Promise(r => { wake = r; });

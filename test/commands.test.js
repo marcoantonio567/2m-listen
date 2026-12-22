@@ -193,7 +193,7 @@ test('mexer no arquivo não autoriza nada', async (t) => {
 });
 test('“sim” a um pedido de autorização não é guardado como preferência', async (t) => {
   const h = make(t); await h.s.say('organizar a pasta');
-  for (const [pergunta, opcoes] of [['Posso apagar os antigos?', ['Sim', 'Não']], ['O que faço com eles?', ['Excluir agora', 'Deixar']], ['Em qual pasta devo salvar?', ['Documentos', 'Fotos']]]) { const q = h.s.runTool('perguntar', { pergunta, opcoes }); await tick(); await h.pick(0); await q; }
+  for (const [pergunta, opcoes] of [['Posso apagar os antigos?', ['Sim', 'Não']], ['O que faço com eles?', ['Excluir agora', 'Deixar']], ['Em qual pasta devo salvar?', ['Documentos', 'Fotos']]]) { h.s.questioned = false; const q = h.s.runTool('perguntar', { pergunta, opcoes }); await tick(); await h.pick(0); await q; }
   h.done(); await h.s.say('lembre deste comando'); assert.deepStrictEqual(h.saved()[0].respostas.map(r => r.resposta), ['Documentos']);
   assert.ok(consent('Quer que eu envie?', 'agora')); assert.ok(!consent('Qual conta deseja usar?', 'Trabalho'));
 });

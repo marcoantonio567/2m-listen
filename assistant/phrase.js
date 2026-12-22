@@ -57,27 +57,37 @@ function complete(before, text) {
   return join(before, text);
 }
 
-// opções da janelinha para um pedido incompleto ou solto. recipes: pedidos que já deram certo; last: o pedido de há pouco
+// “abra o…” e nada mais: o que mais se costuma abrir
+const OPEN = ['Abrir o navegador', 'Abrir a pasta Downloads'];
+// duas ou três opções da janelinha, para um pedido incompleto ou solto. recipes: pedidos que já deram certo; last: o pedido de há pouco
 function suggest(text, kind, { recipes = [], last = '' } = {}) {
   const said = norm(text), shown = trim(text), out = [];
   if (last) out.push({ label: `Juntar: “${join(last, text)}”`, text: join(last, text) });
   for (const r of recipes.filter(r => (` ${r} `).includes(kind === 'duvida' ? ` ${said} ` : ` ${said}`)).slice(0, 2)) out.push({ label: r[0].toUpperCase() + r.slice(1), text: r });
   if (kind === 'duvida') out.push({ label: `Abrir “${shown}”`, text: `Abrir ${shown}` }, { label: `Pesquisar “${shown}” na internet`, text: `Pesquisar ${shown} na internet` });
-  return [...out.slice(0, 4), { label: 'Fazer assim mesmo', text: text.trim(), yes: true }];
+  else if (!out.length && said.split(' ').some(w => /^abr(?:a|e|ir)$/.test(w)) && said.split(' ').every(w => NEEDS.has(w) || AUX.has(w) || DANGLING.has(w))) out.push(...OPEN.map(t => ({ label: t, text: t })));
+  const asIs = { label: 'Fazer assim mesmo', text: text.trim(), yes: true };
+  return out.length ? [...out.slice(0, 2), asIs] : [asIs, { label: 'Cancelar', text: '' }];
 }
 
 const ORDER = [['primeir[oa]', 'uma?', '1'], ['segund[oa]', 'dois', 'duas', '2'], ['terceir[oa]', 'tres', '3'], ['quart[oa]', 'quatro', '4'], ['quint[oa]', 'cinco', '5']]
   .map(w => new RegExp(`^(?:[ao] )?(?:opcao |numero )*(?:${w.join('|')})(?: opcao)?$`));
-// qual opção foi escolhida em voz alta (“a segunda”, “dois”, “pode fazer”, ou parte do texto dela); -1 se nenhuma
+const CHOOSING = /^(?:(?:eu|quero|prefiro|escolho|pode ser|vou de|fico com|acho que|eh|com|n[oa]) )+/, POLITE = /(?: (?:mesmo|por favor|entao|ai|obrigad[oa]))+$/;
+// “nenhuma”, “nenhuma das duas”
+const none = (text) => /^nenhum[a]?(?: (?:d[ae]l[ae]s|dess[ae]s|d[ao]s (?:duas|dois|tres|opcoes)))?$/.test(norm(text).replace(LEADING, '').trim());
+// qual opção foi escolhida em voz alta (“a segunda”, “dois”, “pode ser a última”, “pode fazer”, ou parte do texto dela); -1 se nenhuma
 function pick(text, options) {
   const said = norm(text).replace(LEADING, '').trim();
   if (!said) return -1;
-  const n = ORDER.findIndex(re => re.test(said));
+  const bare = said.replace(CHOOSING, '').replace(POLITE, '');
+  if (/^(?:[ao] )?(?:opcao )?ultim[oa](?: opcao)?$/.test(bare)) return options.length - 1;
+  if (options.length === 3 && /^(?:[ao] )?(?:opcao )?do meio$/.test(bare)) return 1;
+  const n = ORDER.findIndex(re => re.test(bare));
   if (n >= 0) return n < options.length ? n : -1;
   const labels = options.map(o => norm(o.label));
   if (labels.includes(said)) return labels.indexOf(said);
   if (/^(sim|isso|isso mesmo|pode|pode ser|pode fazer|faz assim|faca assim|assim mesmo|ok|okay|certo)$/.test(said)) return options.findIndex((o, i) => o.yes || /^sim\b/.test(labels[i]));
-  const words = said.split(' ').filter(w => !/^([oa]s?|d[oa]|opcao|quero)$/.test(w));
+  const words = bare.split(' ').filter(w => !/^([oa]s?|d[oa]|opcao|quero)$/.test(w));
   const hits = labels.map((l, i) => (words.length && words.every(w => l.split(' ').includes(w)) ? i : -1)).filter(i => i >= 0);
   return hits.length === 1 ? hits[0] : -1;
 }
@@ -98,4 +108,4 @@ class Collector {
 // começa pedindo uma ação (“mande para o Arthur”)? Uma resposta costuma ser só o dado (“o de junho”)
 const asks = (text) => { const w = norm(text).replace(LEADING, '').trim().split(' '); return w.length > 1 && isAction(w[0]); };
 
-module.exports = { norm, LEADING, asks, WAITS, judge, waitFor, continues, join, complete, suggest, pick, Collector };
+module.exports = { norm, LEADING, asks, WAITS, judge, waitFor, continues, join, complete, suggest, pick, none, Collector };

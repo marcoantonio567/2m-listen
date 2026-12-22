@@ -259,11 +259,11 @@ test('pedido incompleto abre a janelinha sem parar a tarefa; falar o resto compl
 test('janelinha: escolher por voz ou clique, escrever, cancelar', async () => {
   const open = async () => { const m = idle({ recipes: { list: [{ pedido: 'abrir relatorio de vendas' }], find: () => null } }); say(m.s, 'Relatório'); await tick(100); return m; };
   let m = await open();
-  assert.deepStrictEqual(m.s.ask.options.map(o => o.label), ['Abrir relatorio de vendas', 'Abrir “Relatório”', 'Pesquisar “Relatório” na internet', 'Fazer assim mesmo']);
+  assert.deepStrictEqual(m.s.ask.options.map(o => o.label), ['Abrir relatorio de vendas', 'Abrir “Relatório”', 'Fazer assim mesmo']);
   say(m.s, 'A segunda'); await tick(40); assert.deepStrictEqual(orders(m), ['Abrir Relatório']); m.s.stop();
   m = await open(); m.s.answerAsk(m.s.ask.id, { option: 0 }); await tick(); assert.deepStrictEqual(orders(m), ['abrir relatorio de vendas']); m.s.stop();
   m = await open(); m.s.answerAsk(m.s.ask.id, { option: -1, text: 'abra o relatório de maio' }); await tick(); assert.deepStrictEqual(orders(m), ['abra o relatório de maio']); m.s.stop();
-  for (const cancel of [m => m.s.answerAsk(m.s.ask.id, null), m => say(m.s, 'Cancela')]) {
+  for (const cancel of [m => m.s.answerAsk(m.s.ask.id, null), m => say(m.s, 'Cancela'), m => say(m.s, 'Nenhuma')]) {
     m = await open(); cancel(m); await tick(40);
     assert.deepStrictEqual([orders(m), m.s.ask], [[], null]); m.s.stop();
   }
@@ -299,6 +299,24 @@ test('pergunta do Claude: a resposta volta para ele sem interromper; “não” 
   }
   const m = make(), r = m.s.runTool('perguntar', args); await tick();
   m.s.answerAsk(m.s.ask.id, null); assert.ok((await r).isError); assert.strictEqual(cancels(m), 1); assert.strictEqual(m.s.ask, null); m.s.stop();
+});
+test('uma pergunta só por pedido, com duas ou três opções; depois de uma recusa pode perguntar o que ele prefere', async () => {
+  const q = (n) => ({ pergunta: 'Qual?', opcoes: ['maio', 'junho', 'julho', 'agosto'].slice(0, n) }), text = async (r) => (await r).content[0].text;
+  const m = make(danger); await m.s.runTool('ver_tela', {});
+  assert.ok((await m.s.runTool('perguntar', q(1))).isError); assert.strictEqual(asks(m).length, 0); // não gastou a pergunta
+  let r = m.s.runTool('perguntar', q(4)); await tick(); assert.deepStrictEqual(m.s.ask.options.map(o => o.label), ['maio', 'junho', 'julho']);
+  say(m.s, 'pode ser a última'); assert.match(await text(r), /julho/);
+  assert.match(await text(m.s.runTool('perguntar', q(2))), /única pergunta/); assert.strictEqual(m.s.ask, null);
+  const c = m.s.runTool('clicar', { x: 1, y: 1 }); await tick(); m.s.answer(m.s.card.id, 'nao'); await c;
+  r = m.s.runTool('perguntar', q(2)); await tick(); assert.ok(m.s.ask); say(m.s, 'maio'); await r;
+  say(m.s, 'Feche a janela'); await tick(40); assert.strictEqual(m.s.questioned, false); m.s.stop(); // outro pedido, outra dúvida
+});
+test('quem escolheu na janelinha não ouve outra pergunta; quem completou a frase fez um pedido novo', async () => {
+  let m = idle(); say(m.s, 'Relatório'); await tick(100); say(m.s, 'A primeira'); await tick(40);
+  assert.deepStrictEqual(orders(m), ['Abrir Relatório']); assert.ok(JSON.stringify(m.sent).includes('sem perguntar de novo'));
+  assert.match((await m.s.runTool('perguntar', { pergunta: 'Qual?', opcoes: ['a', 'b'] })).content[0].text, /única pergunta/); m.s.stop();
+  m = idle(); say(m.s, 'Abra o'); await tick(100); say(m.s, 'relatório'); await tick(40);
+  assert.deepStrictEqual([orders(m), m.s.questioned], [['Abra o relatório'], false]); m.s.stop();
 });
 test('responder à janelinha não aprova ação consequente', async () => {
   const m = make(danger); await m.s.runTool('ver_tela', {}); m.s.runTool('clicar', { x: 1, y: 1 });

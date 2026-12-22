@@ -26,6 +26,8 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 - **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 670 MB).
   Com o microfone ligado, ele usa por volta de 1 GB de memória. O texto sai 1 a 3 segundos depois que você para de falar; para interromper, “pare agora” é mais certeiro que só “pare”.
   Se o reconhecimento local não abrir, o app avisa e usa o do Windows (*Privacidade → Fala → Reconhecimento de fala online*), que envia o áudio à Microsoft.
+- **Voz das respostas**: voz neural em português do Brasil, gerada no próprio computador: grátis, sem conta e sem enviar o texto. No primeiro uso o app baixa o modelo (145 MB); durante a sessão ela usa perto de 400 MB de memória.
+  Enquanto baixa, ou se ela falhar ou demorar demais, quem fala é a voz instalada no Windows. O botão **🔊** do painel liga e desliga a fala. Para trocar de voz, mude `SPEAKER` em `assistant/voice-local.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
 - Botão direito no botão flutuante: escolher o modelo do Claude ou fechar o 2M Listen.
 
@@ -35,11 +37,13 @@ Durante a sessão, capturas da tela e os seus pedidos vão para o Claude; o áud
 Tudo fica em `%APPDATA%\2M Listen`:
 - `assistente.json`: modelo, leitura em voz alta e posição do botão.
 - `assistente-voz`: modelo do reconhecimento de fala.
+- `assistente-fala`: modelo da voz das respostas.
 - `assistente-bin`: auxiliar do Windows, compilado de `assistant/helper.cs` na primeira sessão.
 - `assistente`: pasta de trabalho do Claude, vazia de propósito.
 
 ## Código
 - `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com o Claude e as ações.
-- `assistant/helper.cs` e `helper.js`: mouse, teclado, capturas e microfone. `assistant/speech-local.js`: fala para texto.
+- `assistant/helper.cs` e `helper.js`: mouse, teclado, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
+- `assistant/voice.js`, `voice-local.js` e `voice-text.js`: voz das respostas, com o modelo [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) da Supertone (OpenRAIL-M).
 - `assistant/gate.js`: o que precisa de confirmação. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
 - `npm test` roda os testes.

@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const act = (name, ...args) => window.assistant.do(name, ...args);
 const LABEL = { parada: 'Assistente parado', iniciando: 'Iniciando…', pronta: 'Sessão ativa', trabalhando: 'Controlando o computador' };
 
-let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, sounds = true, approval = null;
+let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, sounds = true, approval = null, asking = false;
 
 // ------------------------------------------------------------ registro
 function add(kind, text) {
@@ -40,7 +40,7 @@ async function play(name) {
 // ------------------------------------------------------------ estado
 function render() {
   document.body.dataset.state = state;
-  $('status').textContent = approval ? 'Aguardando sua confirmação' : state === 'pronta' ? (mic ? micNote || (hearing ? 'Ouvindo você…' : 'Ouvindo: pode falar') : 'Sessão ativa, microfone desligado') : LABEL[state];
+  $('status').textContent = approval ? 'Aguardando sua confirmação' : asking ? 'Aguardando sua resposta' : state === 'pronta' ? (mic ? micNote || (hearing ? 'Ouvindo você…' : 'Ouvindo: pode falar') : 'Sessão ativa, microfone desligado') : LABEL[state];
   document.body.classList.toggle('mic', mic);
   $('btn-mic').classList.toggle('on', mic);
   $('btn-mic').setAttribute('aria-pressed', mic);
@@ -105,6 +105,7 @@ window.assistant.onEvent((ev) => {
   else if (ev.type === 'level') $('vu').firstElementChild.style.width = ev.v + '%';
   else if (ev.type === 'hearing') { hearing = ev.on; render(); }
   else if (ev.type === 'cue') play(ev.name);
+  else if (ev.type === 'ask') { asking = !!ev.ask; render(); }
   else if (ev.type === 'stopped') add('aviso', ev.reason || 'Sessão encerrada.');
   else if (ev.type === 'micError') {
     const el = add('erro', ev.text + ' ');

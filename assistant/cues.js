@@ -43,7 +43,9 @@ class Cues {
     if (ev.type === 'log' && ev.kind === 'usuario') { this.told = false; return 'ouvi'; }
     // o fim do pedido já foi avisado com estes: nada de “concluído” logo depois
     if (ev.type === 'interrupted') { this.told = true; return 'parou'; }
+    if (ev.type === 'cancelled') return 'parou'; // só o que estava sendo dito: uma tarefa em andamento ainda avisa quando terminar
     if (ev.type === 'failed') { this.told = true; return 'erro'; }
+    if (ev.type === 'ask') return ev.ask ? 'pergunta' : null;
     if (ev.type === 'micError') return 'erro';
     if (ev.type === 'stopped') return 'fim';
     return ev.type === 'log' && ev.repeat ? 'repita' : null;

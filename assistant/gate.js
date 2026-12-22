@@ -147,9 +147,15 @@ const latin = (s) => s.replace(/[а-я]/g, c => ({ а: 'a', е: 'e', и: 'i', м
 function voiceCommand(text) {
   const t = latin(plain(text)).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
   if (/^(encerrar|encerre|terminar|finalizar|fechar) (a )?(sessao|secao)$/.test(t)) return 'encerrar';
-  if (/^(pare|para|parar|cancela|cancelar|cancele|stop|nao|espera)( (tudo|agora|ai|isso|por favor|pare|para))*$/.test(t)) return 'parar';
+  if (/^((ei|opa|ok|nao|claude|assistente) )*(pare|para|parar|pode parar|cancela|cancelar|cancele|stop|nao|espera|chega|interrompe|interromper|interrompa)( (tudo|agora|ai|ja|isso|com isso|por favor|pare|para))*$/.test(t)) return 'parar';
   if (STOP_SOUND.test(t)) return 'parar';
   return null;
 }
 
-module.exports = { forClick, forKeys, forText, forOpenFile, forTool, voiceCommand, normKeys };
+// “Para, não é esse arquivo”: para na hora e o resto vira o pedido. Sem a pontuação é só a preposição (“para o Arthur…”).
+function stopThen(text) {
+  const m = /^\s*(?:n[ãa]o,?\s+)?(?:pare|para|parar|cancela|espera)(?:\s+(?:a[íi]|tudo))?\s*[,.;!]+\s*(\S.*)$/is.exec(text);
+  return m ? m[1] : null;
+}
+
+module.exports = { stopThen, forClick, forKeys, forText, forOpenFile, forTool, voiceCommand, normKeys };

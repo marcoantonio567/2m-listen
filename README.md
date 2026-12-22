@@ -20,7 +20,7 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 - **Mensagens na tela**: com o painel recolhido, o que o assistente tem a dizer aparece ao lado do botão, por cima dos programas e sem tirar o foco deles.
   A mensagem some sozinha depois do tempo de leitura (com o mouse em cima, espera) ou no **×**. Perguntas ficam até você responder ou dispensar. A conversa completa continua no painel.
 - **Cursor do assistente**: uma seta laranja, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com um anel. É só um desenho: não recebe cliques e não aparece nas capturas.
-- **Parar**: diga “pare” ou clique em **■ Interromper**, que aparece ao lado do botão flutuante (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
+- **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece ao lado do botão flutuante (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até o botão, o assistente espera você clicar.
 - **Confirmação**: quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
   - **Permitir uma vez / Permitir tudo**: vale para o que está na lista, naquela tarefa.
@@ -31,13 +31,17 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 - **Receitas**: uma tarefa que deu certo é repetida sem consultar o Claude quando você faz o mesmo pedido, com as mesmas confirmações. Se algo na tela estiver diferente, o Claude assume e a receita antiga é descartada.
   Só vira receita o que você disse por inteiro: pedidos que dependem do dia, da conversa ou de conectores continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
 - **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 670 MB).
-  Com o microfone ligado, ele usa por volta de 1 GB de memória. O texto sai 1 a 2 segundos depois que você para de falar; para interromper, “pare agora” é mais certeiro que só “pare”.
+  Com o microfone ligado, ele usa por volta de 1 GB de memória.
   Se o reconhecimento local não abrir, o app avisa e usa o do Windows (*Privacidade → Fala → Reconhecimento de fala online*), que envia o áudio à Microsoft.
+- **Espera você terminar**: uma pausa no meio não corta o pedido. O assistente age cerca de 1,5 segundo depois de uma frase completa e espera uns 3 segundos se ela parou em “abra o…”. O que vem depois da pausa é reconhecido junto com o começo.
+  Muletas soltas (“tipo”, “então”, “hum”) são ignoradas e nunca interrompem a tarefa em andamento. “…e escreva para o Arthur”, dito logo depois, é emendado no pedido anterior. Os tempos ficam em `WAITS`, em `assistant/phrase.js`.
+- **Janelinha de dúvida**: se o pedido ficou incompleto, ou se o Claude ficou em dúvida, uma janelinha mostra o que foi entendido, com opções numeradas. Clique, diga o número ou o nome da opção, complete falando ou escrevendo, ou cancele.
+  Ela não tira o foco do programa em uso nem para a tarefa em andamento, e a de pedido incompleto some sozinha depois de 45 segundos. Ações de risco continuam pedindo confirmação no painel.
 - **Toques**: as respostas aparecem escritas na tela, e sons curtos dizem o que está acontecendo sem você precisar olhar. Subindo, é a sua vez; descendo, parou.
   - **Pode falar**: duas notas subindo, quando o microfone começa a ouvir.
   - **Recebi**: um toque curto, quando o pedido foi entendido.
   - **Terminei**: três notas subindo; já pode pedir outra coisa.
-  - **Tenho uma pergunta**: desce e sobe; a pergunta está na tela.
+  - **Tenho uma pergunta** ou uma dúvida: desce e sobe; a pergunta está na tela.
   - **Preciso da sua confirmação**: duas batidas iguais e uma mais aguda.
   - **Não entendi**: duas notas iguais; repita. **Interrompido**: duas notas descendo. **Erro**: duas notas quase iguais, descendo. **Sessão encerrada**: três notas descendo.
   O botão **🔔** do painel liga e desliga. Para mudar os sons, edite `SOUNDS` em `assistant/cues.js`.
@@ -60,6 +64,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com o Claude e as ações.
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
+- `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
 - `npm test` roda os testes.

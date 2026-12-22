@@ -84,3 +84,8 @@ test('abrir programas: libera o caminho exato, menos instaladores e downloads', 
   always(g.forOpenFile('C:\\Apps\\editor.exe'));
   for (const f of ['C:\\Users\\a\\Downloads\\x.exe', 'C:\\Apps\\setup.exe', 'C:\\Apps\\x.msi', 'C:\\Apps\\Desinstalar.exe']) never(g.forOpenFile(f), f);
 });
+test('“para” com variações, e “para” seguido de outro pedido', () => {
+  for (const t of ['Para!', 'Para, para, para.', 'Não, para!', 'Ei, para aí', 'Pode parar', 'Chega.', 'Para com isso', 'Interrompe']) assert.strictEqual(g.voiceCommand(t), 'parar', t);
+  assert.strictEqual(g.stopThen('Para, não é esse arquivo'), 'não é esse arquivo'); assert.strictEqual(g.stopThen('Não, pare. Abra o outro.'), 'Abra o outro.');
+  for (const t of ['Para o Arthur, escreva um e-mail', 'Parabéns, Ana', 'Abra o Gmail']) assert.strictEqual(g.stopThen(t), null, t);
+});

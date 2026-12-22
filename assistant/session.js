@@ -4,10 +4,13 @@ const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const helper = require('./helper');
 const gate = require('./gate');
+const phrase = require('./phrase');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const IDLE_MS = 10 * 60 * 1000;      // sem uso há tanto tempo: encerra a sessão (e o microfone)
 const APPROVAL_MS = 5 * 60 * 1000;   // confirmação sem resposta: recusa
+const ASK_MS = 45 * 1000;            // janelinha de um pedido incompleto, sem resposta: esquece
+const JOIN_MS = 15 * 1000;           // “…e escreva para o Arthur” ainda é o pedido de há pouco
 const POOR = 3;                      // menos controles que isto: o programa não se descreve bem e a imagem é necessária
 class Stop extends Error {}
 
@@ -16,7 +19,7 @@ Fale português do Brasil. Tudo o que você escreve aparece como mensagem na tel
 Escreva só quando tiver algo a dizer ao usuário (uma pergunta, um aviso, o resultado). Não narre cada passo.
 
 Como trabalhar:
-- O pedido chega por reconhecimento de voz e pode ter erros. Interprete pelo contexto; se a dúvida mudar o resultado, pergunte antes.
+- O pedido chega por reconhecimento de voz e pode ter erros. Interprete pelo contexto; se a dúvida mudar o resultado, ou se o pedido parecer cortado, use perguntar antes de agir, com o que você entendeu e de 2 a 4 opções concretas. Não pergunte o que dá para descobrir olhando a tela. A resposta não substitui a confirmação de ações consequentes.
 - O pedido já vem com a janela em foco e os controles dela, numerados. Use agir e mande numa só chamada todos os passos que já dá para prever; ela devolve a lista de controles atualizada, para você conferir.
 - Para abrir programa, site, pasta ou arquivo use sempre o passo abrir (nunca o ícone) e, na mesma chamada, siga com os próximos passos: o programa abre com o foco nele, e digitar sem alvo escreve onde está o foco. Exemplo: abrir “Calculadora”, digitar “2+2”, teclas “enter”.
 - alvo é o número do controle na última lista ou, se a tela vai mudar antes, o nome exato que você espera. Só junte passos se o anterior não puder mudar o que você faria depois.
@@ -72,6 +75,11 @@ const TOOLS = [
       arquivo: { type: 'string', description: 'Write e Edit: caminho completo' },
     } } },
   }, ['itens']),
+  tool('perguntar', 'Abre uma janelinha com o que você entendeu e opções para o usuário escolher, completar ou cancelar. Use quando houver dúvida sobre o pedido. Devolve a resposta dele.', {
+    pergunta: { type: 'string', description: 'Uma frase curta' },
+    entendido: { type: 'string', description: 'O que você entendeu do pedido, em uma frase' },
+    opcoes: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string' }, description: 'Respostas prontas, curtas e diferentes entre si' },
+  }, ['pergunta', 'opcoes'], true),
   tool('esperar', 'Espera até 10 segundos e devolve uma captura e os controles.', { segundos: num('segundos') }, ['segundos'], true),
 ];
 
@@ -92,7 +100,7 @@ function describe({ title, process, els, texts, more, complete }) {
 
 // deps: { env, claudeBin, model, workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt() },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
-//         recipes (recipes.js), timings (timings.js) e permissions (permissions.js), opcionais }
+//         waits (tempos do phrase.js), recipes (recipes.js), timings (timings.js) e permissions (permissions.js), opcionais }
 class Session {
   constructor(deps) {
     this.d = deps;
@@ -107,6 +115,11 @@ class Session {
     this.mic = null;
     this.cues = [];          // quando soaram os últimos toques (o microfone também os ouve)
     this.rid = 0;
+    this.ask = null;         // janelinha aberta: pedido incompleto ('fala') ou pergunta do Claude ('claude')
+    this.last = null;        // último pedido, para emendar a continuação dele
+    this.stopAt = 0;         // quando foi dito o “para” que já foi atendido
+    const waits = { ...phrase.WAITS, ...deps.waits };
+    this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => phrase.waitFor(text, { answering: this.answering }, waits) });
     this.controls = new Map();
     this.els = [];           // últimos controles mostrados ao modelo (os números de “alvo”)
     this.local = false;      // o app está trabalhando no pedido sem o Claude (lendo a tela ou repetindo uma receita)
@@ -197,6 +210,7 @@ class Session {
     this.turn++;
     clearTimeout(this.idle);
     this.clearApprovals();
+    this.closeAsk();
     for (const c of this.controls.values()) c.reject(new Stop('Sessão encerrada.'));
     this.controls.clear();
     this.interrupting = 0;
@@ -224,6 +238,7 @@ class Session {
   setMic(on, local = true) {
     clearTimeout(this.unheard);
     this.micNote = '';
+    this.speech.clear();
     if (!on) { const m = this.mic; this.mic = null; this.d.emit({ type: 'level', v: 0 }); this.d.emit({ type: 'hearing', on: false }); if (m) m.kill(); this.d.emit({ type: 'partial', text: '' }); this.emitStatus(); return; }
     if (this.mic || !this.exe || !this.run) return;
     this.micFailed = false;
@@ -237,11 +252,14 @@ class Session {
       },
     };
     const mic = this.mic = local ? helper.startLocalSpeech(this.exe, this.d.voiceDir, handlers) : helper.start(this.exe, 'speech', handlers);
+    mic.local = local;
     this.emitStatus();
   }
   onSpeech(e) {
     if (e.ev === 'preparing' || e.ev === 'listening') { this.micNote = e.text || ''; this.touch(); return this.emitStatus(); }
-    if (e.ev === 'hearing') return this.d.emit({ type: 'hearing', on: e.on });
+    if (e.ev === 'hearing') { this.speech.hearing(e.on); return this.d.emit({ type: 'hearing', on: e.on }); }
+    if (e.ev === 'nothing') return this.speech.settle();
+    if (e.ev === 'stop') { if (this.state === 'trabalhando' && this.ask?.kind !== 'fala') this.halt(e); return; }
     if (e.ev === 'error' && e.code === 'modelo') {
       this.log(`O reconhecimento de voz local não abriu (${e.message}). Usando o do Windows, que precisa de internet e envia o áudio à Microsoft.`, 'aviso');
       this.setMic(false);
@@ -263,17 +281,117 @@ class Session {
       return;
     }
     if (['partial', 'final', 'rejected'].includes(e.ev)) clearTimeout(this.unheard);
-    if (e.ev === 'rejected') { if (!this.isCue(e.at)) this.hint('Ouvi, mas não entendi. Repita, por favor.'); return; }
-    if (e.ev === 'partial') return this.d.emit({ type: 'partial', text: e.text });
+    if (e.ev === 'rejected') { if (this.speech.text) this.speech.settle(); else if (!this.isCue(e.at)) this.hint('Ouvi, mas não entendi. Repita, por favor.'); return; }
+    if (e.ev === 'partial') { this.speech.hearing(true); return this.d.emit({ type: 'partial', text: phrase.join(this.speech.text, e.text) }); }
     if (e.ev !== 'final') return;
-    this.d.emit({ type: 'partial', text: '' });
+    // o fim do “pare” que já foi atendido, às vezes entendido como outra coisa
+    if (e.at && Math.abs(e.at - this.stopAt) < 700 && e.text.trim().split(/\s+/).length < 3 && !gate.stopThen(e.text)) return;
     const cmd = gate.voiceCommand(e.text);
     if (cmd === 'encerrar') return this.stop();
-    if (cmd === 'parar') return this.interrupt();
-    if (this.approvals.length) return this.log('Para confirmar, use os botões. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
+    if (cmd === 'parar') return this.halt(e);
     // confiança baixa é comum no ditado em português: só descarta palavras soltas, que costumam ser ruído
-    if (e.confidence === 'Low' && e.text.trim().split(/\s+/).length < 2) return this.isCue() ? undefined : this.log(`Não entendi bem: “${e.text}”. Repita, por favor.`, 'aviso', { repeat: true });
-    this.say(e.text, e.end ? Date.now() - e.end : null);
+    if (e.confidence === 'Low' && !this.speech.text && !this.answering && e.text.trim().split(/\s+/).length < 2) return this.isCue() ? undefined : this.log(`Não entendi bem: “${e.text}”. Repita, por favor.`, 'aviso', { repeat: true });
+    const rest = this.speech.text ? null : gate.stopThen(e.text);
+    if (rest && this.state === 'trabalhando' && this.ask?.kind !== 'fala') this.interrupt();
+    this.whole = e.whole;
+    // “Abra o… Abra o Gmail”: recomeçou a frase
+    const again = this.speech.text && e.text && phrase.judge(this.speech.text) !== 'ok' && phrase.complete(this.speech.text, e.text) === e.text.trim();
+    if (again) this.speech.clear();
+    this.speech.push(rest || e.text, e.end, e.whole);
+    this.d.emit({ type: 'partial', text: this.speech.text + '…' });
+  }
+  // o próximo pedido não tem a ver com o que foi dito até aqui
+  fresh() { this.whole = ''; if (this.mic?.local) this.mic.send({ op: 'fresh' }); }
+  get answering() { return !!(this.asked || this.ask); }
+
+  // “para”, “cancela”, “não”: vale na hora, sem esperar o fim da frase
+  halt(e) {
+    if (this.ask?.kind === 'claude' && /^\s*n[ãa]o\W*$/i.test(e.text)) { // aqui “não” pode ser a resposta
+      const i = phrase.pick(e.text, this.ask.options);
+      if (i >= 0) return this.answerAsk(this.ask.id, { option: i });
+    }
+    const pending = this.speech.text;
+    // parado, no meio de “escreva… para… o Arthur”: só cancela se nada vier depois
+    if (this.state !== 'trabalhando' && pending && /^\s*para\W*$/i.test(e.text)) { this.speech.push(e.text, e.end); this.maybeStop = this.speech.text; return; }
+    this.stopAt = e.at || 0;
+    this.speech.clear(); this.fresh(); this.d.emit({ type: 'partial', text: '' });
+    if (this.state === 'trabalhando') return this.interrupt(); // fecha a janelinha também
+    if (this.ask) return this.answerAsk(this.ask.id, null);
+    if (pending) { this.d.emit({ type: 'cancelled' }); this.log(`Cancelado: “${pending}”`); }
+  }
+
+  // a pessoa terminou de falar
+  heardAll(text, end) {
+    this.d.emit({ type: 'partial', text: '' });
+    if (!['pronta', 'trabalhando'].includes(this.state)) return;
+    if (this.maybeStop === text) { this.maybeStop = ''; this.fresh(); this.d.emit({ type: 'cancelled' }); return this.log(`Cancelado: “${text}”`); }
+    if (this.approvals.length) return this.log('Para confirmar, use os botões. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
+    const kind = phrase.judge(text, { answering: this.answering });
+    if (kind === 'ruido') { if (!this.ask) this.fresh(); return this.log(`Ignorei “${text}”: não parece um pedido.`); }
+    if (this.ask) {
+      const i = phrase.pick(text, this.ask.options);
+      if (i >= 0) return this.answerAsk(this.ask.id, { option: i });
+      if (this.ask.kind === 'claude') return this.answerAsk(this.ask.id, { text });
+      const next = phrase.complete(this.ask.heard, text), whole = next === text.trim() ? next : this.whole || next, k = phrase.judge(whole);
+      return k === 'ok' ? this.answerAsk(this.ask.id, { text: whole }) : this.doubt(whole, k);
+    }
+    const recent = this.state === 'trabalhando' && this.last && Date.now() - this.last.at < JOIN_MS ? this.last.text : '';
+    if (kind !== 'ok') return this.doubt(text, kind, recent);
+    if (recent && phrase.continues(text)) {
+      this.notes = [...this.notes, 'O usuário completou o pedido anterior, que foi interrompido no meio: parte dele pode já ter sido feita.'].slice(-5);
+      text = phrase.join(recent, text);
+    }
+    this.say(text, end ? Date.now() - end : null);
+  }
+
+  // ------------------------------------------------------------ janelinha de dúvida
+  // O que está em andamento continua: só um pedido entendido interrompe.
+  doubt(text, kind, last = '') {
+    const recipes = (this.d.recipes?.list || []).map(r => r.pedido);
+    this.openAsk({ kind: 'fala', heard: text, question: kind === 'incompleto' ? 'O pedido parece incompleto. Como continua?' : 'O que você quer fazer com isto?', options: phrase.suggest(text, kind, { recipes, last }) }, ASK_MS);
+  }
+  openAsk(ask, ms) {
+    if (this.ask?.kind === 'fala' && ask.kind === 'fala') clearTimeout(this.ask.timer); else this.closeAsk(); // mais um pedaço: a mesma janelinha, atualizada
+    this.ask = { ...ask, id: ++this.rid, ms };
+    this.touch(); this.touchAsk(this.ask.id);
+    const { id, kind, heard, question, options } = this.ask;
+    this.d.emit({ type: 'ask', ask: { id, kind, heard, question, options: options.map(o => o.label) } });
+  }
+  // o usuário está escrevendo na janelinha: ela não some
+  touchAsk(id) {
+    if (this.ask?.id !== id) return;
+    clearTimeout(this.ask.timer);
+    this.ask.timer = setTimeout(() => { if (this.ask?.id === id) { if (this.ask.kind === 'fala') this.log(`Sem resposta; esqueci “${this.ask.heard}”.`); this.closeAsk(); } }, this.ask.ms);
+  }
+  // answer: o que devolver ao Claude, se a pergunta era dele
+  closeAsk(answer = null) {
+    const a = this.ask;
+    if (!a) return;
+    this.ask = null; clearTimeout(a.timer); this.fresh();
+    this.d.emit({ type: 'ask', ask: null });
+    if (a.resolve) a.resolve(answer);
+  }
+  // choice: { option: índice }, { text: o que ele escreveu ou falou } ou null = cancelar
+  answerAsk(id, choice) {
+    const a = this.ask;
+    if (!a || a.id !== id) return;
+    const text = String(choice ? a.options[choice.option]?.text ?? choice.text ?? '' : '').trim().slice(0, 8000);
+    if (a.kind === 'fala') {
+      this.closeAsk();
+      if (text) return this.say(text);
+      this.d.emit({ type: 'cancelled' });
+      return this.log(`Cancelado: “${a.heard}”`);
+    }
+    if (!text) return this.interrupt();
+    this.touch(); this.log(text, 'usuario');
+    this.closeAsk(text);
+  }
+  async question({ pergunta, entendido, opcoes }, check) {
+    if (this.rec) this.rec.ok = false; // o caminho depende da resposta: não vira receita
+    const labels = [...new Set((opcoes || []).map(o => String(o).trim().slice(0, 200)).filter(Boolean))].slice(0, 4);
+    const answer = await this.clock('confirmacao', new Promise((resolve) => this.openAsk({ kind: 'claude', heard: String(entendido || '').slice(0, 500), question: String(pergunta || 'O que você prefere?').slice(0, 500), options: labels.map(l => ({ label: l, text: l })), resolve }, APPROVAL_MS)));
+    check();
+    return [{ type: 'text', text: answer ? `Resposta do usuário: ${answer}` : 'O usuário não respondeu. Não aja por suposição: encerre dizendo o que falta saber.' }];
   }
 
   // o Windows percebeu fala: se não vier texto nenhum, avisa em vez de parecer surdo
@@ -299,6 +417,10 @@ class Session {
   async say(text, voiceMs = null) {
     text = String(text || '').trim();
     if (!text || !['pronta', 'trabalhando'].includes(this.state)) return;
+    if (this.ask?.kind === 'claude') return this.answerAsk(this.ask.id, { text }); // escreveu no painel: é a resposta
+    this.closeAsk();
+    this.speech.clear(); this.fresh(); this.maybeStop = '';
+    this.last = { text, at: Date.now() };
     if (this.state === 'trabalhando') this.interrupt(true);
     this.touch();
     this.log(text, 'usuario');
@@ -354,9 +476,11 @@ class Session {
     if (!this.sent) this.set('pronta');
   }
   interrupt(silent = false) {
+    if (!silent && this.stopping) return; // já está parando
     this.turn++; // a ação que estiver no meio para antes do próximo passo
     this.forget();
     this.clearApprovals();
+    this.closeAsk();
     if (this.state !== 'trabalhando') return;
     this.rec = null;
     this.timeEnd('interrompido');
@@ -759,6 +883,7 @@ class Session {
       const idle = !this.moved && JSON.stringify(this.els) === was;
       return [{ type: 'text', text: idle ? 'Feito, mas nada mudou na tela nem nos controles.' : 'Feito.' }, ...now];
     }
+    if (name === 'perguntar') return this.question(a, check);
     if (name === 'pedir_permissoes') return this.plan(a.itens || [], check);
     if (name === 'ver_tela') {
       this.log('Olhando a tela');

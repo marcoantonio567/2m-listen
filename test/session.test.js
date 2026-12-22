@@ -8,7 +8,7 @@ const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 function make(over = {}) {
   const calls = [], events = [], sent = [], shown = [];
   const s = new Session({ overlay: { hwnd: () => 99, passThrough: () => {}, owns: h => h === 98, userAt: over.userAt || (() => '') },
-    cursor: { move: async p => { shown.push(['move', p]); calls.push(['cursor']); if (over.cursor) await over.cursor(); }, drag: p => shown.push(['drag', p]), effect: (k, d) => shown.push([k, d]) }, emit: e => events.push(e), resolve: over.resolve });
+    cursor: { move: async p => { shown.push(['move', p]); calls.push(['cursor']); if (over.cursor) await over.cursor(); }, drag: p => shown.push(['drag', p]), effect: (k, d) => shown.push([k, d]) }, emit: e => events.push(e), resolve: over.resolve, waits: { done: 10, dictate: 10, more: 60 }, recipes: over.recipes });
   s.run = {}; s.state = 'trabalhando'; s.sent = 1;
   s.proc = { exitCode: 0, stdin: { write: l => sent.push(JSON.parse(l)) } };
   s.desk = { close() {}, call: async (op, a) => {
@@ -176,7 +176,7 @@ test('fala simulada: parcial aparece e o texto final vira pedido', async () => {
   s.state = 'pronta';
   s.onSpeech({ ev: 'partial', text: 'abrir o' });
   s.onSpeech({ ev: 'final', text: 'abrir o bloco de notas', confidence: 'Low' });
-  await tick(); // antes de enviar, o app lê a tela
+  await tick(40); // antes de enviar, o app espera a frase acabar e lê a tela
   assert.ok(events.some(e => e.type === 'partial' && e.text === 'abrir o'));
   assert.strictEqual(sent.find(x => x.type === 'user').message.content[0].text, 'abrir o bloco de notas');
   s.stop();
@@ -213,8 +213,8 @@ test('toque captado pelo microfone não gera aviso, mas o que se fala junto com 
   assert.ok(!events.some(e => e.repeat));
   s.onSpeech({ ev: 'rejected', text: '', at: now - 5000 });
   assert.strictEqual(events.filter(e => e.repeat).length, 1);
-  s.onSpeech({ ev: 'final', text: 'Sim', at: now + 100 });
-  await tick();
+  s.onSpeech({ ev: 'final', text: 'Salvar', at: now + 100 });
+  await tick(40);
   assert.strictEqual(sent.filter(x => x.type === 'user').length, 1);
   s.stop();
 });
@@ -226,4 +226,83 @@ test('a sessão avisa por toque quando interrompe, quando falha e quando pergunt
   assert.deepStrictEqual(finish(s => { s.onMessage(says('Qual pasta?')); s.onMessage(result()); }), ['pergunta']);
   assert.deepStrictEqual(finish(s => s.onMessage(result({ is_error: true, result: 'sem crédito' }))), ['erro']);
   assert.deepStrictEqual(finish(s => { s.interrupt(); s.onMessage(result()); }), ['parou']);
+});
+
+// ---- esperar a frase, janelinha de dúvida e “para”
+const say = (s, text, more) => s.onSpeech({ ev: 'final', text, ...more });
+const orders = (m) => m.sent.filter(x => x.type === 'user').map(x => x.message.content[0].text.split('\n').pop());
+const asks = (m) => m.events.filter(e => e.type === 'ask').map(e => e.ask);
+const cancels = (m) => m.sent.filter(x => x.request?.subtype === 'interrupt').length;
+const idle = (over) => { const m = make(over); m.s.state = 'pronta'; m.s.sent = 0; return m; };
+test('pedaços com pausas viram um pedido só', async () => {
+  const m = idle();
+  say(m.s, 'Abra o'); await tick(30); assert.deepStrictEqual(orders(m), []);
+  m.s.onSpeech({ ev: 'hearing', on: true }); await tick(100); // ainda falando: não corta, por mais que demore
+  say(m.s, 'Gmail'); await tick(40);
+  assert.deepStrictEqual([orders(m), asks(m)], [['Abra o Gmail'], []]);
+  m.s.stop();
+});
+test('“Tipo” solto não vira pedido, não interrompe a tarefa e não abre janela', async () => {
+  const m = make();
+  say(m.s, 'Tipo.'); await tick(100);
+  assert.deepStrictEqual([orders(m), asks(m), cancels(m), m.s.state], [[], [], 0, 'trabalhando']);
+  m.s.stop();
+});
+test('pedido incompleto abre a janelinha sem parar a tarefa; falar o resto completa', async () => {
+  const m = make();
+  say(m.s, 'Abra o'); await tick(100);
+  assert.strictEqual(asks(m)[0].heard, 'Abra o'); assert.strictEqual(cancels(m), 0);
+  say(m.s, 'Gmail'); await tick(40);
+  assert.deepStrictEqual([orders(m), asks(m).at(-1), cancels(m)], [['Abra o Gmail'], null, 1]);
+  m.s.stop();
+});
+test('janelinha: escolher por voz ou clique, escrever, cancelar', async () => {
+  const open = async () => { const m = idle({ recipes: { list: [{ pedido: 'abrir relatorio de vendas' }], find: () => null } }); say(m.s, 'Relatório'); await tick(100); return m; };
+  let m = await open();
+  assert.deepStrictEqual(m.s.ask.options.map(o => o.label), ['Abrir relatorio de vendas', 'Abrir “Relatório”', 'Pesquisar “Relatório” na internet', 'Fazer assim mesmo']);
+  say(m.s, 'A segunda'); await tick(40); assert.deepStrictEqual(orders(m), ['Abrir Relatório']); m.s.stop();
+  m = await open(); m.s.answerAsk(m.s.ask.id, { option: 0 }); await tick(); assert.deepStrictEqual(orders(m), ['abrir relatorio de vendas']); m.s.stop();
+  m = await open(); m.s.answerAsk(m.s.ask.id, { option: -1, text: 'abra o relatório de maio' }); await tick(); assert.deepStrictEqual(orders(m), ['abra o relatório de maio']); m.s.stop();
+  for (const cancel of [m => m.s.answerAsk(m.s.ask.id, null), m => say(m.s, 'Cancela')]) {
+    m = await open(); cancel(m); await tick(40);
+    assert.deepStrictEqual([orders(m), m.s.ask], [[], null]); m.s.stop();
+  }
+  m = await open(); m.s.answerAsk(m.s.ask.id - 1, { option: 0 }); assert.ok(m.s.ask, 'resposta a uma janela antiga não vale'); m.s.stop();
+});
+test('“para” interrompe na hora, uma vez só, com ou sem o resto da frase', async () => {
+  const m = make(), at = Date.now();
+  m.s.onSpeech({ ev: 'stop', text: 'Para.', at });
+  assert.ok(m.s.stopping); assert.strictEqual(cancels(m), 1);
+  say(m.s, 'Para.', { at: at + 30 }); assert.strictEqual(m.events.filter(e => e.type === 'interrupted').length, 1);
+  m.s.stop();
+  const n = make(); say(n.s, 'Para, abre o outro arquivo.'); assert.strictEqual(cancels(n), 1); // antes de a frase assentar
+  await tick(40); assert.deepStrictEqual(orders(n), ['abre o outro arquivo.']); n.s.stop();
+});
+test('parado, “para” cancela o que estava sendo dito, mas “escreva… para… o Arthur” continua', async () => {
+  let m = idle(); say(m.s, 'Abra o Gmail e'); say(m.s, 'para'); await tick(100);
+  assert.deepStrictEqual([orders(m), asks(m)], [[], []]); m.s.stop();
+  m = idle(); say(m.s, 'Escreva um e-mail'); say(m.s, 'para'); say(m.s, 'o Arthur'); await tick(100);
+  assert.deepStrictEqual(orders(m), ['Escreva um e-mail para o Arthur']); m.s.stop();
+});
+test('a continuação de um pedido em andamento é emendada nele', async () => {
+  const m = idle();
+  say(m.s, 'Abra o Gmail.'); await tick(40); say(m.s, 'E escreva para o Arthur.'); await tick(100);
+  assert.deepStrictEqual(orders(m), ['Abra o Gmail.', 'Abra o Gmail e escreva para o Arthur.']); m.s.stop();
+});
+test('pergunta do Claude: a resposta volta para ele sem interromper; “não” pode ser a resposta; cancelar interrompe', async () => {
+  const args = { pergunta: 'Qual relatório?', entendido: 'Abrir um relatório', opcoes: ['O de maio', 'O de junho', 'Não abrir'] };
+  for (const [reply, want] of [['o de junho', 'O de junho'], ['Não.', 'Não abrir'], ['o de abril', 'o de abril']]) {
+    const m = make(), r = m.s.runTool('perguntar', args); await tick();
+    assert.strictEqual(asks(m)[0].heard, 'Abrir um relatório');
+    say(m.s, reply); assert.strictEqual((await r).content[0].text, 'Resposta do usuário: ' + want);
+    assert.strictEqual(cancels(m), 0); m.s.stop();
+  }
+  const m = make(), r = m.s.runTool('perguntar', args); await tick();
+  m.s.answerAsk(m.s.ask.id, null); assert.ok((await r).isError); assert.strictEqual(cancels(m), 1); assert.strictEqual(m.s.ask, null); m.s.stop();
+});
+test('responder à janelinha não aprova ação consequente', async () => {
+  const m = make(danger); await m.s.runTool('ver_tela', {}); m.s.runTool('clicar', { x: 1, y: 1 });
+  await tick(20); assert.strictEqual(m.s.approvals.length, 1);
+  say(m.s, 'sim'); say(m.s, 'pode fazer'); await tick(100);
+  assert.strictEqual(m.s.approvals.length, 1); assert.ok(!m.ops().includes('click')); m.s.stop();
 });

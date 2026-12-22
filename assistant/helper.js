@@ -68,6 +68,7 @@ function connect(p, { onEvent = () => {}, onExit = () => {} } = {}) {
       pending.set(id, { resolve, reject });
       p.stdin.write(JSON.stringify({ ...args, id, op }) + '\n');
     }),
+    send: (o) => { if (!dead) p.stdin.write(JSON.stringify(o) + '\n'); }, // sem esperar resposta
     // termina a operação em curso (para não deixar tecla ou botão pressionado) e sai
     close: () => { p.stdin.end(); },
     kill: () => { try { p.kill(); } catch {} },

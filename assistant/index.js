@@ -4,7 +4,7 @@ const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Menu } = req
 const path = require('path');
 const fs = require('fs');
 const { Session } = require('./session');
-const { Messages, fromEvent, place } = require('./messages');
+const { Messages, fromEvent, place, beside, around } = require('./messages');
 const { createCursor } = require('./cursor');
 const { Cues } = require('./cues');
 const { Recipes } = require('./recipes');
@@ -41,7 +41,7 @@ function layout() {
     y: Math.round(Math.max(area.y, Math.min(bottom - h, area.y + area.height - h))),
     width: w, height: h,
   });
-  placeMessages();
+  placeAsk(); placeMessages();
 }
 function setOpen(v) { open = v; if (open) messages.clear(); layout(); send({ type: 'open', open }); }
 function setFocusable(v) {
@@ -103,16 +103,21 @@ const messages = new Messages(() => {
   sendMessages();
 });
 const sendMessages = () => { if (msgWin) msgWin.webContents.send('assistant:event', { items: messages.items.map(({ id, kind, text, more }) => ({ id, kind, text, more })) }); };
-function createMessages() {
-  const w = msgWin = new BrowserWindow({
+// janelinha por cima dos programas, que só recebe o foco se for preciso escrever nela
+function popup(title) {
+  const w = new BrowserWindow({
     width: 320, height: 60, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
-    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false, focusable: false, title: 'Mensagem do assistente',
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false, focusable: false, title,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });
   w.setAlwaysOnTop(true, 'screen-saver');
   w.setContentProtection(true); // fora das capturas, como o painel
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', e => e.preventDefault());
+  return w;
+}
+function createMessages() {
+  const w = msgWin = popup('Mensagem do assistente');
   w.webContents.on('render-process-gone', closeMessages);
   w.on('closed', () => { if (msgWin === w) msgWin = null; });
   w.loadFile(path.join(__dirname, 'messages.html'));
@@ -120,7 +125,7 @@ function createMessages() {
 function closeMessages() { const w = msgWin; messages.clear(); msgWin = null; if (w && !w.isDestroyed()) w.destroy(); }
 function placeMessages() {
   if (!msgWin || !msgSize || !overlay || overlay.isDestroyed()) return;
-  const btn = overlay.getBounds();
+  const btn = ask && askWin && askWin.isVisible() ? around(overlay.getBounds(), askWin.getBounds()) : overlay.getBounds();
   const { maxH, ...b } = place(btn, msgSize, screen.getDisplayMatching(btn).workArea);
   if (msgSize.height > maxH && messages.items.length > 1) return messages.dropOldest(); // a página mede de novo
   msgWin.setBounds(b);
@@ -149,6 +154,39 @@ const messageActions = {
   open: () => setOpen(true),
 };
 
+// ---------------------------------------------------------------- janelinha de dúvida
+let askWin = null, ask = null, askSize = null;
+const sendAsk = () => { if (askWin) askWin.webContents.send('assistant:event', { ask }); };
+function showAsk(a) {
+  ask = a;
+  if (!a) { hideAsk(); return placeMessages(); }
+  if (askWin) return sendAsk();
+  const w = askWin = popup('O que você quis dizer?');
+  // sem a janelinha não há como responder a ela: vale como cancelar
+  w.webContents.on('render-process-gone', () => { const id = ask && ask.id; closeAsk(); if (session && id) session.answerAsk(id, null); });
+  w.on('blur', () => { if (askWin === w) { w.setFocusable(false); w.setSkipTaskbar(true); } });
+  w.on('closed', () => { if (askWin === w) askWin = null; });
+  w.loadFile(path.join(__dirname, 'ask.html'));
+}
+// escondida antes de o pedido seguir: o foco volta para o programa em uso, que é o que o assistente vai ler
+function hideAsk() { askSize = null; if (askWin) { sendAsk(); askWin.hide(); askWin.setFocusable(false); } }
+function closeAsk() { const w = askWin; ask = askSize = askWin = null; if (w && !w.isDestroyed()) w.destroy(); }
+function placeAsk() {
+  if (!ask || !askWin || !askSize || !overlay || overlay.isDestroyed()) return;
+  const btn = overlay.getBounds(), area = screen.getDisplayMatching(btn).workArea;
+  const { x, y, width, height } = (open ? beside : place)(btn, askSize, area);
+  askWin.setBounds({ x, y, width, height });
+  if (!askWin.isVisible()) { askWin.showInactive(); askWin.setIgnoreMouseEvents(passing); }
+}
+// responde só à pergunta que está na tela; permissões continuam exclusivas do painel
+const askActions = {
+  ready: () => sendAsk(),
+  size: (w, h) => { if (ask && w > 0 && h > 0) { askSize = { width: Math.ceil(w), height: Math.ceil(h) }; placeAsk(); placeMessages(); } },
+  focus: () => { if (askWin) { askWin.setFocusable(true); askWin.setSkipTaskbar(true); askWin.focus(); } },
+  typing: (id) => session && session.touchAsk(id),
+  answer: (id, c) => session && session.answerAsk(id, c && { option: Number.isInteger(c.option) ? c.option : -1, text: typeof c.text === 'string' ? c.text : '' }),
+};
+
 // ---------------------------------------------------------------- cursor do assistente
 const cursor = createCursor({
   home: () => { const b = overlay.getBounds(); return { x: b.x + b.width - 36, y: b.y + b.height - 36 }; },
@@ -156,7 +194,7 @@ const cursor = createCursor({
 const handle = (w) => (w && !w.isDestroyed() ? Number(w.getNativeWindowHandle().readBigUInt64LE()) : 0);
 // alguma janela do assistente está por cima de um destes pontos (em pixels reais)?
 const covers = (points) => onWindows(points.map(p => screen.screenToDipPoint({ x: Math.round(p.x), y: Math.round(p.y) })));
-const onWindows = (points) => [overlay, msgWin].some((w) => {
+const onWindows = (points) => [overlay, msgWin, askWin].some((w) => {
   if (!w || w.isDestroyed() || !w.isVisible()) return false;
   const b = w.getBounds();
   return points.some(p => p.x >= b.x - 2 && p.x <= b.x + b.width + 2 && p.y >= b.y - 2 && p.y <= b.y + b.height + 2);
@@ -229,10 +267,11 @@ function startSession() {
         if (!want && overlay && !overlay.isDestroyed()) overlay.moveTop(); // clicar numa janela “sempre visível” a põe por cima do botão Interromper
         const on = want && covers(points);
         if (passing === on || !overlay || overlay.isDestroyed()) return;
-        passing = on; overlay.setIgnoreMouseEvents(on); if (msgWin && msgWin.isVisible()) msgWin.setIgnoreMouseEvents(on);
+        passing = on;
+        for (const w of [overlay, msgWin, askWin]) if (w && (w === overlay || w.isVisible())) w.setIgnoreMouseEvents(on);
       },
       userAt: () => { const p = screen.getCursorScreenPoint(); return onWindows([p]) ? `${p.x},${p.y}` : ''; },
-      owns: (hwnd) => handle(msgWin) === hwnd || cursor.owns(hwnd),
+      owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd),
     },
     cursor,
     resolve,
@@ -246,6 +285,8 @@ function startSession() {
         if (ev.state !== 'trabalhando') cursor.hide(ev.state === 'parada' ? 0 : undefined);
       }
       if (ev.type === 'stopped') { globalShortcut.unregister(STOP_KEY); if (ev.reason && !open) setOpen(true); }
+      if (ev.type === 'ask') showAsk(ev.ask);
+      if (ev.type === 'stopped') closeAsk();
       send(ev);
       announce(ev);
       const cue = cues.next(ev); // sempre: é ele que acompanha o estado, mesmo com os toques desligados
@@ -299,6 +340,7 @@ function init(d) {
   recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;
+    if (askWin && e.sender === askWin.webContents) return Object.hasOwn(askActions, name) ? askActions[name](...args) : null;
     // só a janela do assistente manda aqui: é por onde passam as confirmações
     if (!overlay || overlay.isDestroyed() || e.sender !== overlay.webContents || !Object.hasOwn(actions, name)) return null;
     return actions[name](...args);

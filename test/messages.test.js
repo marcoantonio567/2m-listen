@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { Messages, fromEvent, place } = require('../assistant/messages');
+const { Messages, fromEvent, place, beside, around } = require('../assistant/messages');
 
 test('só o que é dito ao usuário vira mensagem', () => {
   assert.strictEqual(fromEvent({ type: 'reply', text: 'Pronto.' }).kind, 'resposta');
@@ -31,4 +31,9 @@ test('fica dentro da tela e nunca cobre o botão, em qualquer canto e monitor', 
       assert.ok(p.y + p.height <= b.y || p.y >= b.y + b.height, JSON.stringify([b, p]));
     }
   }
+});
+test('a janelinha não cobre o painel nem o botão, e as mensagens não cobrem a janelinha', () => {
+  const area = { x: 0, y: 0, width: 1366, height: 728 }, size = { width: 340, height: 360 }, apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  for (const x of [0, 400, 994]) for (const y of [0, 228]) { const panel = { x, y, width: 372, height: 500 }, a = beside(panel, size, area); assert.ok(apart(a, panel) && a.x >= 0 && a.x + a.width <= 1366 && a.y >= 0 && a.y + a.height <= 728, JSON.stringify([panel, a])); }
+  for (const y of [0, 656]) { const btn = { x: 1242, y, width: 124, height: 72 }, a = place(btn, size, area), m = place(around(btn, a), { width: 320, height: 80 }, area); assert.ok(apart(a, btn) && apart(m, a) && apart(m, btn)); }
 });

@@ -59,3 +59,17 @@ test('“para” no meio do pedido, com pausa, não apaga o que já foi dito', a
   st.talking = false; await j.push(clip(), 3, 9);
   assert.deepStrictEqual(out, [{ ev: 'final', text: 'Abra o Gmail e escreva para o Arthur', at: 1, end: 9 }]);
 });
+test('quem volta a falar depois da pausa é reconhecido junto com o que já disse', async () => {
+  const { j, out } = make(['Abrau.', 'Жемею.', 'Abra o Gmail.', '', 'Abra o Gmail.', 'Pesquise bolos']);
+  const after = async () => { await j.push(clip(), 5, 6); await j.tail; return out.at(-1); };
+  assert.strictEqual((await after()).whole, undefined);
+  assert.deepStrictEqual(await after(), { ev: 'final', text: '', at: 5, end: 6, whole: 'Abra o Gmail.' });
+  assert.deepStrictEqual(await after(), { ev: 'rejected', text: '', at: 5 }); // barulho não acrescenta nada
+  j.fresh(); assert.deepStrictEqual(await after(), { ev: 'final', text: 'Pesquise bolos', at: 5, end: 6 });
+});
+test('“para” descarta o que ainda estava sendo reconhecido', async () => {
+  let free; const texts = ['Abra o', 'Gmail', null, 'Para.'], out = [];
+  const j = new Joiner({ talking: () => false, emit: e => out.push(e.text), decode: async () => { const t = texts.shift(); if (t === null) await new Promise(r => { free = r; }); return t; } });
+  await j.push(clip(), 1); await j.push(clip(), 2); await new Promise(setImmediate); await j.push(clip(), 3); free(); await j.tail;
+  assert.deepStrictEqual(out, ['Abra o', 'Para.']);
+});

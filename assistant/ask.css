@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; }
+/* a janela fica do tamanho do cartão; se não couber na tela, o cartão rola */
+#card {
+  position: absolute; top: 0; left: 0; width: 340px; max-height: 100vh; overflow-y: auto; color-scheme: dark;
+  display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 12px;
+  color: #eef0f3; background: #181b20; border: 1px solid #e0895a; border-radius: 12px;
+  font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+}
+#card > * { flex: none; }
+#heard { margin: 0; padding: 6px 10px; background: #1e2228; border-radius: 8px; overflow-wrap: anywhere; }
+small { color: #9aa1ab; font-size: 12px; }
+#options { display: flex; flex-direction: column; gap: 6px; }
+button, input { font: inherit; color: inherit; background: #1e2228; border: 1px solid #4a525f; border-radius: 8px; padding: 7px 10px; }
+button { cursor: pointer; }
+button:hover { background: #333a45; }
+button:focus-visible, input:focus-visible { outline: 2px solid #e0895a; outline-offset: 1px; }
+#options button { display: flex; gap: 10px; text-align: left; overflow-wrap: anywhere; }
+#options button span { min-width: 0; }
+#options button i { flex: none; width: 20px; font-style: normal; font-weight: 700; text-align: center; color: #f0a37a; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row input { flex: 1; min-width: 0; background: #13161a; }
+.row small { flex: 1; }
+#send { background: #e0895a; border-color: #e0895a; color: #1a120c; font-weight: 600; }
+#send:hover { background: #f0a37a; }

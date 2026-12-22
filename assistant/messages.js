@@ -43,4 +43,19 @@ function place(btn, size, area) {
   };
 }
 
-module.exports = { Messages, fromEvent, place };
+// ao lado do painel aberto, na altura do rodapé dele, sem cobri-lo
+function beside(panel, size, area) {
+  const left = panel.x - GAP - size.width, height = Math.min(size.height, area.height);
+  return {
+    x: Math.round(left >= area.x ? left : Math.min(panel.x + panel.width + GAP, area.x + area.width - size.width)),
+    y: Math.round(Math.max(area.y, Math.min(panel.y + panel.height, area.y + area.height) - height)),
+    width: size.width, height,
+  };
+}
+// o menor retângulo que contém os dois
+function around(a, b) {
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+
+module.exports = { Messages, fromEvent, place, beside, around };

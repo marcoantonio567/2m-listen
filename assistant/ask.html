@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>O que você quis dizer?</title>
+  <link rel="stylesheet" href="ask.css">
+</head>
+<body>
+  <form id="card" role="dialog" aria-labelledby="question" autocomplete="off">
+    <b id="question" role="alert"></b>
+    <p id="heard"><small>Entendi</small> <span></span></p>
+    <div id="options"></div>
+    <div class="row"><input id="text" type="text"><button id="send" type="submit">Enviar</button></div>
+    <div class="row"><small id="hint"></small><button id="cancel" type="button">Cancelar</button></div>
+  </form>
+  <script src="ask-ui.js"></script>
+</body>
+</html>

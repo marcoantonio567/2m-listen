@@ -90,6 +90,15 @@ function showApproval(a) {
   // evita aceitar sem querer um clique que já estava a caminho
   $('ap-yes').disabled = $('ap-always').disabled = true;
   setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
+  showKeys();
+}
+// O teclado só responde com a confirmação ativa (approve-keys.js). Ela não toma o foco ao aparecer: o usuário clica nela.
+const inCard = () => document.hasFocus() && $('approval').contains(document.activeElement);
+const cardButton = () => document.activeElement.closest('button');
+function showKeys() {
+  const on = !!approval && inCard();
+  $('approval').classList.toggle('active', on);
+  $('ap-keys').textContent = on ? `Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : 'Para usar o teclado, clique nesta confirmação.';
 }
 // ------------------------------------------------------------ configurações: modelo e esforço (models.js)
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
@@ -256,9 +265,29 @@ $('btn-mic').onclick = () => act('mic', !mic);
 $('up-go').onclick = () => act('update');
 $('btn-min').onclick = () => act('open', false);
 $('btn-sounds').onclick = () => { sounds = !sounds; if (sounds) play('pronto'); else if (playing) playing.stop(); act('sounds', sounds); render(); };
-$('ap-yes').onclick = () => approval && act('approve', approval.id, 'uma');
-$('ap-always').onclick = () => approval && act('approve', approval.id, 'sempre');
-$('ap-no').onclick = () => approval && act('approve', approval.id, 'nao');
+// com a confirmação ativa, o foco volta ao programa em uso antes de a tarefa seguir
+for (const [id, choice] of [['ap-yes', 'uma'], ['ap-always', 'sempre'], ['ap-no', 'nao']]) $(id).onclick = () => {
+  if (!approval) return;
+  const focused = inCard();
+  if (focused) document.activeElement.blur(); // cada ativação vale para uma resposta só
+  act('approve', approval.id, choice, focused);
+};
+$('approval').addEventListener('pointerdown', async (e) => {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  await act('focusApproval');
+  if (approval) $('approval').focus({ preventScroll: true });
+});
+document.addEventListener('keydown', (e) => {
+  const active = !!approval && inCard();
+  const does = approveKey(e, { active, button: active && !!cardButton(), ready: !$('ap-yes').disabled });
+  if (!does) return;
+  e.preventDefault();
+  if (does !== 'ignorar') $(does === 'permitir' ? 'ap-yes' : 'ap-no').click();
+}, true);
+// saiu para outra janela: ao voltar, é preciso ativar de novo
+window.addEventListener('blur', () => { if ($('approval').contains(document.activeElement)) document.activeElement.blur(); showKeys(); });
+for (const ev of ['focusin', 'focusout']) document.addEventListener(ev, () => setTimeout(showKeys));
+window.addEventListener('focus', showKeys);
 $('btn-cfg').onclick = () => showConfig($('config').hidden);
 $('cfg-back').onclick = () => showConfig(false);
 $('using').onclick = () => showConfig(true);

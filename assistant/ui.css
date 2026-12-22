@@ -52,6 +52,9 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font: i
 
 /* a lista encolhe e rola; os botões da confirmação e o Interromper ficam sempre à vista */
 #approval { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0 10px 8px; padding: 10px; border: 1px solid var(--work); border-radius: 8px; background: var(--panel-2); }
+#approval:focus { outline: none; }
+#approval.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+#approval #ap-keys { margin-top: 8px; color: var(--muted); font-size: 12px; text-align: right; }
 #approval small { display: block; color: var(--work); }
 #approval > :not(ul) { flex: none; }
 #approval ul { flex: 0 1 auto; min-height: 60px; overflow-y: auto; margin: 4px 0 0; padding: 0; list-style: none; }

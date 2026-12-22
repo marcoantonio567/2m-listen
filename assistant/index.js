@@ -62,6 +62,19 @@ function setFocusable(v) {
   if (v) overlay.focus();
 }
 
+// A confirmação ativada para responder pelo teclado: o painel fica com o foco só até a resposta, e a janela em uso o recebe de volta antes de a tarefa seguir.
+let inUse = 0;
+const desk = (op, args) => Promise.race([Promise.resolve().then(() => session.desk.call(op, args)), new Promise(r => setTimeout(r, 700))]).catch(() => null);
+async function focusApproval() {
+  inUse = (await desk('front', { avoid: handle(overlay) }))?.hwnd || 0;
+  setFocusable(true);
+}
+async function giveBack() {
+  const hwnd = inUse;
+  inUse = 0; setFocusable(false);
+  if (hwnd) await desk('activate', { hwnd });
+}
+
 // Sem o processo que a desenha, a janela continua lá, mas transparente. Recarregar traz o botão de volta.
 // Depois de 3 quedas em um minuto, para de tentar: abrir o app pelo atalho tenta de novo (reveal).
 let falls = [];
@@ -401,7 +414,8 @@ const actions = {
   interrupt: () => session && session.interrupt(),
   mic: (on) => session && session.setMic(!!on),
   text: (t) => { setFocusable(false); if (session) session.say(String(t).slice(0, 8000)); },
-  approve: (id, choice) => { if (session) session.answer(id, choice); send({ type: 'permissions' }); },
+  approve: async (id, choice, focused) => { if (focused) await giveBack(); if (session) session.answer(id, choice); send({ type: 'permissions' }); },
+  focusApproval: () => focusApproval(),
   permissions: () => permissions.list,
   models: () => models.view(session?.active ? session.d.engine : cfg.engine),
   chooseModel: (change) => models.choose(change && { ...(typeof change.model === 'string' ? { model: change.model } : {}), ...(typeof change.effort === 'string' ? { effort: change.effort } : {}) }),

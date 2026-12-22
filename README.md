@@ -37,6 +37,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece ao lado do botão flutuante (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até o botão, o assistente espera você clicar.
 - **Confirmação**: quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
+  - **Pelo teclado**: clique na confirmação para ativá-la (a borda muda de cor); aí **Enter** permite uma vez e **Esc** recusa. Ela não toma o foco ao aparecer, então um Enter dado em outro programa ou num campo do painel não permite nada.
   - **Permitir uma vez / Permitir tudo**: vale para o que está na lista, naquela tarefa.
   - **Permitir sempre**: não pergunta mais para aquele tipo de ação. O que fica liberado aparece em cada item: arquivos de uma pasta (sem as subpastas), consultas do PowerShell que só leem, um comando exato, uma ferramenta de um conector, um programa ou um botão num programa.
   - **Sempre perguntam**: excluir, pagar, comprar, enviar, publicar, instalar, aceitar termos, comandos que apagam ou rodam outros programas, arquivos executáveis e pastas do sistema. Na lista aparecem primeiro, como ação de risco.
@@ -107,7 +108,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.
 - `assistant/offer.js`: separa o resultado da sugestão de próximo passo e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
-- `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
+- `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/approve-keys.js`: Enter e Esc na confirmação. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
 - `assistant/update.js`: compara as versões e atualiza a pasta (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
 - **Publicar uma versão**: aumente o número com `npm version minor --no-git-tag-version` (ou `patch`), faça o commit e o push na `main`. Sem número novo, ninguém é avisado.
 - `npm test` roda os testes.

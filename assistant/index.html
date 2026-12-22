@@ -61,11 +61,12 @@
       <p id="mdl-msg" role="status"></p>
       <div class="row"><button id="cfg-back" class="primary">Voltar</button></div>
     </section>
-    <div id="approval" role="alertdialog" aria-labelledby="ap-title" hidden>
+    <div id="approval" role="alertdialog" aria-labelledby="ap-title" aria-describedby="ap-keys" tabindex="-1" hidden>
       <small id="ap-title"></small>
       <ul id="ap-list"></ul>
       <p id="ap-later"></p>
       <div class="row"><button id="ap-no">Recusar</button><button id="ap-always" title="Libera o que está indicado em cada item; dá para revogar em ⚙">Permitir sempre</button><button id="ap-yes" class="primary">Permitir uma vez</button></div>
+      <small id="ap-keys"></small>
     </div>
     <div id="partial"></div>
     <div id="vu" title="Nível do microfone"><i></i></div>
@@ -89,6 +90,7 @@
     <button id="orb" title="Assistente do computador (arraste para mover)" aria-label="Abrir o assistente do computador">▚</button>
   </div>
   <script src="cues.js"></script>
+  <script src="approve-keys.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

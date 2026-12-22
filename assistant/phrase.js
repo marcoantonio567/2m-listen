@@ -97,4 +97,4 @@ class Collector {
 // começa pedindo uma ação (“mande para o Arthur”)? Uma resposta costuma ser só o dado (“o de junho”)
 const asks = (text) => { const w = norm(text).replace(LEADING, '').trim().split(' '); return w.length > 1 && isAction(w[0]); };
 
-module.exports = { asks, WAITS, judge, waitFor, continues, join, complete, suggest, pick, Collector };
+module.exports = { norm, LEADING, asks, WAITS, judge, waitFor, continues, join, complete, suggest, pick, Collector };

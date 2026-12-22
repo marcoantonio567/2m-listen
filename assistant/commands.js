@@ -147,11 +147,11 @@ class Commands {
   }
 
   // ------------------------------------------------------------ lembrar
-  // t: o pedido como o session.js acompanhou { frase, pedido, said, acts, answers }. Devolve o comando ainda não gravado, ou { error }
+  // t: o pedido como o session.js acompanhou { frase, pedido, said, acts, answers, suggested: a frase é uma sugestão da IA que ele aceitou, não algo que ditou }. Devolve o comando ainda não gravado, ou { error }
   draft(t) {
     if (secret(t.frase) || secret(t.pedido)) return { error: 'Não guardei: o pedido fala de senha, código ou outro dado que não pode ser gravado.' };
     if (!keyOf(t.frase) || t.frase.length > MAX_TEXT || t.pedido.length > 1000) return { error: 'Não guardei: a frase precisa ter alguma palavra e ser mais curta.' };
-    const speech = [t.frase, t.pedido, ...(t.said || []), ...(t.answers || []).map(a => a.resposta)].join(' \n '), acts = new Map(), missing = new Set();
+    const speech = [...(t.suggested ? [] : [t.frase, t.pedido]), ...(t.said || []), ...(t.answers || []).map(a => a.resposta)].join(' \n '), acts = new Map(), missing = new Set();
     const all = t.acts || [], risky = new Set(all.filter(a => a.risco).map(sig)), full = new Set(all.filter(a => Object.keys(a.dados || {}).length).map(sig));
     for (const a of all) {
       const k = sig(a), { out, missing: m } = toSave({ ...a, risco: risky.has(k) }, speech);

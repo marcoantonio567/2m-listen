@@ -148,6 +148,7 @@ function tickMessages() {
 }
 function announce(ev) {
   if (ev.type === 'stopped') return closeMessages();
+  if (ev.type === 'offerOver') return messages.keep(m => !m.offer); // o que está na tela é o que o “sim” aceita
   if (ev.type === 'log' && ev.kind === 'usuario') return messages.clear(); // pedido novo: o que foi dito antes já passou
   const m = !open && fromEvent(ev);
   if (m) messages.add(m);
@@ -157,7 +158,7 @@ const messageActions = {
   ready: () => sendMessages(),
   size: (w, h) => { if (messages.items.length && w > 0 && h > 0) { msgSize = { width: Math.ceil(w), height: Math.ceil(h) }; placeMessages(); } },
   hover: () => { msgHover = true; },
-  dismiss: (id) => messages.dismiss(id),
+  dismiss: (id) => { if (session && messages.items.some(m => m.id === id && m.offer)) session.decline(); messages.dismiss(id); },
   open: () => setOpen(true),
 };
 

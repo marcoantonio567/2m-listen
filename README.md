@@ -53,10 +53,15 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   Muletas soltas (“tipo”, “então”, “hum”) são ignoradas e nunca interrompem a tarefa em andamento. “…e escreva para o Arthur”, dito logo depois, é emendado no pedido anterior. Os tempos ficam em `WAITS`, em `assistant/phrase.js`.
 - **Janelinha de dúvida**: se o pedido ficou incompleto, ou se o Claude ficou em dúvida, uma janelinha mostra o que foi entendido, com opções numeradas. Clique, diga o número ou o nome da opção, complete falando ou escrevendo, ou cancele.
   Ela não tira o foco do programa em uso nem para a tarefa em andamento, e a de pedido incompleto some sozinha depois de 45 segundos. Ações de risco continuam pedindo confirmação no painel.
+- **Resultado e próximo passo**: ao terminar, o assistente diz em uma frase o que ficou feito e, quando faz sentido, sugere um próximo passo: “Abri a planilha de vendas. Posso ordenar por data?”.
+  - **Aceitar**: diga ou escreva “sim” (ou “pode fazer”, “quero”). “Ok” e “obrigado” não aceitam. Para mudar algo, diga “sim, mas por nome”; para outra coisa, faça o pedido normalmente.
+  - **Nada anda sem a sua resposta**: até lá o app barra qualquer ação da IA. “Não”, o **×** da mensagem ou 1 minuto sem resposta dispensam a sugestão, e um “sim” dito depois não vale.
+  - **O “sim” não confirma ação de risco**: enviar, excluir, pagar e as outras continuam pedindo confirmação no painel.
+  - Uma receita repetida diz o que foi feito, mas não traz sugestão, porque a IA não participa.
 - **Toques**: as respostas aparecem escritas na tela, e sons curtos dizem o que está acontecendo sem você precisar olhar. Subindo, é a sua vez; descendo, parou.
   - **Pode falar**: duas notas subindo, quando o microfone começa a ouvir.
   - **Recebi**: um toque curto, quando o pedido foi entendido.
-  - **Terminei**: três notas subindo; já pode pedir outra coisa.
+  - **Terminei**: três notas subindo; já pode pedir outra coisa ou aceitar a sugestão, se houver.
   - **Tenho uma pergunta** ou uma dúvida: desce e sobe; a pergunta está na tela.
   - **Preciso da sua confirmação**: duas batidas iguais e uma mais aguda.
   - **Não entendi**: duas notas iguais; repita. **Interrompido**: duas notas descendo. **Erro**: duas notas quase iguais, descendo. **Sessão encerrada**: três notas descendo.
@@ -87,6 +92,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache 2.0), com o idioma fixo em `LANGUAGE`.
 - `vendor/` e `scripts/voz.js`: uma DLL oficial da sherpa-onnx mais nova que a do npm, necessária para esse modelo e posta no lugar pelo `npm install`. Saem quando houver uma versão nova no npm. `assistant/pt.js`: erros em inglês viram avisos em português.
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.
+- `assistant/offer.js`: separa o resultado da sugestão de próximo passo e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
 - `npm test` roda os testes.

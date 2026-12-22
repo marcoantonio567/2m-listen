@@ -5,6 +5,7 @@ const GAP = 8, INSET = 6; // INSET: a folga do botão dentro da própria janela 
 
 // o que, do que acontece na sessão, é o assistente falando com o usuário
 function fromEvent(ev) {
+  if (ev.type === 'reply' && ev.offer) return { kind: 'resposta', text: ev.text, ms: 0, offer: true }; // fica enquanto o “sim” valer (offerOver)
   if (ev.type === 'reply') return { kind: 'resposta', text: ev.text, ms: /\?\s*$/.test(ev.text) ? 0 : readMs(ev.text) }; // pergunta espera a resposta
   if (ev.type === 'log' && (ev.kind === 'aviso' || ev.kind === 'erro')) return { kind: ev.kind, text: ev.text, ms: readMs(ev.text) };
   if (ev.type === 'micError') return { kind: 'erro', text: ev.text, ms: 0, more: true }; // o botão que resolve está no painel

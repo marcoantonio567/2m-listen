@@ -170,11 +170,12 @@ test('parar encerra tudo e nada mais roda', async () => {
   assert.ok((await s.runTool('teclas', { teclas: 'f5' })).isError);
   assert.ok(!ops().includes('keys'));
 });
-test('fala simulada: parcial aparece e o texto final vira pedido', () => {
+test('fala simulada: parcial aparece e o texto final vira pedido', async () => {
   const { s, events, sent } = make();
   s.state = 'pronta';
   s.onSpeech({ ev: 'partial', text: 'abrir o' });
   s.onSpeech({ ev: 'final', text: 'abrir o bloco de notas', confidence: 'Low' });
+  await tick(); // antes de enviar, o app lê a tela
   assert.ok(events.some(e => e.type === 'partial' && e.text === 'abrir o'));
   assert.strictEqual(sent.find(x => x.type === 'user').message.content[0].text, 'abrir o bloco de notas');
   s.stop();
@@ -202,13 +203,14 @@ test('fala sem texto, rejeitada ou microfone mudo avisam o usuário, sem repetir
   s.onSpeech({ ev: 'problem', problem: 'Mute' });
   assert.strictEqual(hints(), 3);
 });
-test('eco: fala que começou enquanto o assistente falava não vira pedido, mesmo transcrita depois', () => {
+test('eco: fala que começou enquanto o assistente falava não vira pedido, mesmo transcrita depois', async () => {
   const { s, sent } = make();
   s.state = 'pronta';
   s.speaking = true; const at = Date.now() - 50; s.speaking = false;
   s.onSpeech({ ev: 'final', text: 'Encontrei dois contratos', at });
   assert.strictEqual(sent.length, 0);
   s.onSpeech({ ev: 'final', text: 'Abra o primeiro', at: Date.now() + 10 });
+  await tick();
   assert.strictEqual(sent.filter(x => x.type === 'user').length, 1);
   s.stop();
 });

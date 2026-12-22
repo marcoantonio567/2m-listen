@@ -27,6 +27,7 @@ else {
     cleanEnv, claudeBin,
     showMain: () => {}, hasMain: () => false, closeMain: () => {}, isMain: () => false, // não há janela principal
   }));
+  app.on('second-instance', () => { if (app.isReady()) assistant.reveal(); });
   app.on('will-quit', () => assistant.dispose());
   app.on('window-all-closed', () => app.quit());
 }

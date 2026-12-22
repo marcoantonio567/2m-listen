@@ -7,7 +7,7 @@ const SIZE = 96, HOT = 36;   // janela quadrada; HOT: onde fica a ponta da seta 
 const LINGER = 1200;         // quanto tempo continua na tela depois que a tarefa acaba
 const DRAG_MS = 680;         // duração do arrasto feito pelo helper.cs
 
-const travelMs = (a, b) => Math.round(Math.min(480, 160 + Math.hypot(b.x - a.x, b.y - a.y) * 0.25));
+const travelMs = (a, b) => Math.round(Math.min(280, 120 + Math.hypot(b.x - a.x, b.y - a.y) * 0.12));
 
 // leva um ponto de from até to, chamando step a cada quadro; done = true se chegou, false se foi parado
 function glide(from, to, ms, step, linear = false) {
@@ -78,7 +78,11 @@ function createCursor({ home }) {
       } catch (e) { console.error('cursor do assistente:', e.message); }
     },
     drag(p) { try { if (at) run(screen.screenToDipPoint(p), DRAG_MS, true); } catch {} },
-    effect: (kind, detail = {}) => send({ type: 'effect', kind, ...detail }),
+    // a ação não espera o desenho: o destaque aparece quando a seta chega (se ela já foi para outro ponto, não aparece)
+    effect(kind, detail = {}) {
+      const show = () => send({ type: 'effect', kind, ...detail });
+      if (going && kind !== 'release') going.done.then(arrived => { if (arrived) show(); }); else show();
+    },
     // some aos poucos; da próxima vez sai de onde parou
     hide(wait = LINGER) {
       clearTimeout(timer);

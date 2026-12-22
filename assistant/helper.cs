@@ -35,6 +35,7 @@ static class Program {
     if (args.Length > 0 && args[0] == "speech") return Speech.Run(input, args.Length > 1 ? args[1] : null);
     // coordenadas em pixels reais, mesmo com a escala do Windows em 125%/150%
     try { Native.SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { Native.SetProcessDPIAware(); }
+    Native.timeBeginPeriod(1); // sem isto, cada Sleep curto dura 15 ms e a digitação fica quase 4 vezes mais lenta
     string line;
     while ((line = input.ReadLine()) != null) {
       if (line.Trim() == "") continue;
@@ -207,9 +208,12 @@ static class Desktop {
     int x = I(m, "x"), y = I(m, "y");
     switch (op) {
       case "shot": return Shot(I(m, "screen"), I(m, "maxW", 1366));
-      case "probe": return Probe(() => AutomationElement.FromPoint(new System.Windows.Point(x, y)), Root(Native.WindowFromPoint(new Point(x, y))));
+      case "probe": return Probe(() => AutomationElement.FromPoint(new System.Windows.Point(x, y)), Root(Native.WindowFromPoint(new Point(x, y))), S(m, "name"), S(m, "type"));
       case "probeFocus": return Probe(() => AutomationElement.FocusedElement, Native.GetForegroundWindow());
       case "windows": return Windows(avoid);
+      case "list": return List(avoid, I(m, "limit", 1200));
+      case "front": return About(Front(avoid));
+      case "still": return Still(avoid, I(m, "reset") != 0);
       case "activate": return new Dict { { "active", Activate((IntPtr)L(m, "hwnd")) } };
       case "move": case "click": case "scroll": case "drag":
         if (ButtonHeld()) return Flag("busy");
@@ -256,7 +260,8 @@ static class Desktop {
   static readonly Dictionary<string, ushort> Vk = new Dictionary<string, ushort> {
     {"ctrl",0x11},{"alt",0x12},{"shift",0x10},{"win",0x5B},{"enter",0x0D},{"tab",0x09},{"esc",0x1B},{"space",0x20},
     {"backspace",0x08},{"delete",0x2E},{"insert",0x2D},{"home",0x24},{"end",0x23},{"pageup",0x21},{"pagedown",0x22},
-    {"up",0x26},{"down",0x28},{"left",0x25},{"right",0x27},{"printscreen",0x2C},{"apps",0x5D}
+    {"up",0x26},{"down",0x28},{"left",0x25},{"right",0x27},{"printscreen",0x2C},{"apps",0x5D},
+    {"volumemute",0xAD},{"volumedown",0xAE},{"volumeup",0xAF},{"nexttrack",0xB0},{"prevtrack",0xB1},{"playpause",0xB3}
   };
   static void Keys(string combo) {
     var codes = new List<ushort>();
@@ -303,8 +308,131 @@ static class Desktop {
     try { return Process.GetProcessById((int)pid).ProcessName; } catch { return ""; }
   }
 
+  static Dict About(IntPtr h) { return new Dict { { "hwnd", (long)h }, { "title", Title(h) }, { "process", Proc(h) } }; }
+
+  static bool Shown(IntPtr h) {
+    int cloaked; Native.DwmGetWindowAttribute(h, 14, out cloaked, 4);
+    return Native.IsWindowVisible(h) && !Native.IsIconic(h) && cloaked == 0;
+  }
+  static uint Pid(IntPtr h) { uint pid; Native.GetWindowThreadProcessId(h, out pid); return pid; }
+
+  // A janela em uso. Se o foco está no próprio assistente (o usuário digitou no painel), vale a que está logo atrás dele.
+  static IntPtr Front(long avoid) {
+    IntPtr fg = Native.GetForegroundWindow();
+    uint mine = avoid == 0 ? 0 : Pid((IntPtr)avoid);
+    if (fg != IntPtr.Zero && (mine == 0 || Pid(fg) != mine)) return fg;
+    IntPtr found = IntPtr.Zero;
+    Native.EnumWindows((h, l) => {
+      if (!Shown(h) || Title(h) == "" || Pid(h) == mine) return true;
+      found = h; return false;
+    }, IntPtr.Zero);
+    return found;
+  }
+
+  // ---- controles da janela em uso, lidos pela acessibilidade do Windows (sem imagem)
+  const int MaxControls = 120, MaxTexts = 40;
+  static readonly ControlType[] Kinds = {
+    ControlType.Button, ControlType.Hyperlink, ControlType.MenuItem, ControlType.SplitButton, ControlType.ListItem, ControlType.TabItem,
+    ControlType.CheckBox, ControlType.RadioButton, ControlType.Edit, ControlType.ComboBox, ControlType.Document, ControlType.TreeItem, ControlType.Text };
+  static readonly AutomationProperty[] Wanted = {
+    AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsPasswordProperty,
+    AutomationElement.HasKeyboardFocusProperty, AutomationElement.IsEnabledProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty,
+    SelectionItemPattern.IsSelectedProperty };
+
+  static string Kind(ControlType t) { return t.ProgrammaticName.Replace("ControlType.", ""); }
+  // uma linha só: um nome com quebras não pode se passar por outro item da lista
+  static string Clean(string s, int max) {
+    s = System.Text.RegularExpressions.Regex.Replace(s ?? "", @"[\s\p{C}]+", " ").Trim();
+    return s.Length > max ? s.Substring(0, max) : s;
+  }
+
+  static Dict List(long avoid, int limit) {
+    IntPtr fg = Front(avoid);
+    var r = About(fg);
+    r["els"] = new List<Dict>(); r["texts"] = new List<string>(); r["more"] = 0; r["complete"] = false;
+    if (fg == IntPtr.Zero) return r;
+    var texts = new List<string>();
+    var t = Task.Run(() => Controls(fg, texts));
+    try { if (t.Wait(limit)) { r["texts"] = texts; r["more"] = Math.Max(0, t.Result.Count - MaxControls); r["els"] = t.Result.GetRange(0, Math.Min(MaxControls, t.Result.Count)); r["complete"] = true; } } catch { }
+    return r;
+  }
+
+  // texts recebe os avisos e rótulos visíveis que não são o nome de um controle (“Dados recebidos”, “Campo obrigatório”)
+  static List<Dict> Controls(IntPtr fg, List<string> texts) {
+    var said = new List<string>(); var names = new HashSet<string>();
+    // menus e listas suspensas são janelas à parte do mesmo programa, por cima da principal
+    var roots = new List<IntPtr>(); uint pid = Pid(fg);
+    Native.EnumWindows((h, l) => { if (h == fg) return false; if (Pid(h) == pid && Shown(h)) roots.Add(h); return true; }, IntPtr.Zero);
+    roots.Add(fg);
+    var kinds = new Condition[Kinds.Length];
+    for (int i = 0; i < kinds.Length; i++) kinds[i] = new PropertyCondition(AutomationElement.ControlTypeProperty, Kinds[i]);
+    var cond = new AndCondition(new OrCondition(kinds), new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+    var cache = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+    foreach (var p in Wanted) cache.Add(p);
+    var list = new List<Dict>();
+    foreach (var root in roots) {
+      AutomationElementCollection all;
+      try { var el = AutomationElement.FromHandle(root); using (cache.Activate()) all = el.FindAll(TreeScope.Descendants, cond); }
+      catch { if (root == fg) throw; continue; }
+      Native.RECT w; Native.GetWindowRect(root, out w);
+      foreach (AutomationElement e in all) {
+        var c = e.Cached; var b = c.BoundingRectangle;
+        if (b.IsEmpty || b.Width < 1 || b.Height < 1) continue;
+        int x = (int)(b.X + b.Width / 2), y = (int)(b.Y + b.Height / 2);
+        if (x < w.left || x >= w.right || y < w.top || y >= w.bottom) continue;
+        if (c.ControlType == ControlType.Text) { var s = Clean(c.Name, 100); if (s.Length > 1 && !said.Contains(s) && said.Count < 200) said.Add(s); continue; }
+        names.Add(Clean(c.Name, 100));
+        var d = new Dict { { "hwnd", (long)root }, { "name", Clean(c.Name, 100) }, { "type", Kind(c.ControlType) }, { "x", x }, { "y", y },
+          { "w", (int)b.Width }, { "h", (int)b.Height } };
+        if (!c.IsEnabled) d["off"] = true;
+        if (c.HasKeyboardFocus) d["focus"] = true;
+        if (c.IsPassword) d["password"] = true;
+        else { var v = e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string; if (v != null) d["value"] = Clean(v, 80); }
+        object t = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
+        if (t is ToggleState) d["state"] = (ToggleState)t == ToggleState.On ? "marcado" : (ToggleState)t == ToggleState.Off ? "desmarcado" : "parcial";
+        else { object sel = e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true); if (sel is bool && (bool)sel) d["state"] = "selecionado"; }
+        list.Add(d);
+      }
+    }
+    foreach (var s in said) if (texts.Count < MaxTexts && !names.Contains(s)) texts.Add(s);
+    return list;
+  }
+
+  // ---- a tela ainda está mudando? Compara miniaturas do monitor em uso; cursor de texto piscando não conta.
+  const int GridW = 320, GridH = 180, GridTolerance = 12;
+  static byte[] gridBase, gridLast;
+  static byte[] Grid(IntPtr h) {
+    var b = System.Windows.Forms.Screen.FromHandle(h).Bounds;
+    using (var bmp = new Bitmap(GridW, GridH, PixelFormat.Format32bppRgb)) {
+      using (var g = Graphics.FromImage(bmp)) {
+        IntPtr dst = g.GetHdc(), src = Native.GetDC(IntPtr.Zero);
+        try { Native.SetStretchBltMode(dst, 3); Native.StretchBlt(dst, 0, 0, GridW, GridH, src, b.X, b.Y, b.Width, b.Height, 0x00CC0020); }
+        finally { Native.ReleaseDC(IntPtr.Zero, src); g.ReleaseHdc(dst); }
+      }
+      var data = bmp.LockBits(new Rectangle(0, 0, GridW, GridH), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+      var px = new byte[GridW * GridH * 4];
+      try { Marshal.Copy(data.Scan0, px, 0, px.Length); } finally { bmp.UnlockBits(data); }
+      return px;
+    }
+  }
+  static bool Differs(byte[] a, byte[] b) {
+    if (a == null || b == null) return false;
+    int n = 0;
+    for (int i = 0; i < a.Length; i += 4)
+      if (Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1]) + Math.Abs(a[i + 2] - b[i + 2]) > 48 && ++n > GridTolerance) return true;
+    return false;
+  }
+  static Dict Still(long avoid, bool reset) {
+    var now = Grid(Front(avoid));
+    if (reset) { gridBase = gridLast = now; return new Dict(); }
+    var r = new Dict { { "changed", Differs(gridBase, now) }, { "moving", Differs(gridLast, now) } };
+    gridLast = now;
+    return r;
+  }
+
   // O que há no ponto (ou com o foco): é o que decide se a ação precisa de confirmação.
-  static Dict Probe(Func<AutomationElement> find, IntPtr hwnd) {
+  // Com name/type, "match" diz se o controle esperado está mesmo ali (ele próprio ou o que o contém).
+  static Dict Probe(Func<AutomationElement> find, IntPtr hwnd, string name = "", string type = "") {
     var r = new Dict { { "hwnd", (long)hwnd }, { "title", Title(hwnd) }, { "process", Proc(hwnd) }, { "known", false },
       { "name", "" }, { "type", "" }, { "help", "" }, { "password", false } };
     var t = Task.Run(() => {
@@ -312,6 +440,14 @@ static class Desktop {
       if (el == null) return null;
       var d = new Dict();
       var pick = el;
+      if (type != "") {
+        bool match = false; var up = el;
+        for (int i = 0; i < 8 && up != null && !match; i++) {
+          match = Kind(up.Current.ControlType) == type && Clean(up.Current.Name, 100) == name;
+          if (!match) up = TreeWalker.ControlViewWalker.GetParent(up);
+        }
+        d["match"] = match;
+      }
       // o clique pode cair no texto/ícone de dentro do botão: sobe até o controle clicável
       for (int i = 0; i < 4 && el != null; i++) {
         var ct = el.Current.ControlType;
@@ -320,7 +456,7 @@ static class Desktop {
         el = TreeWalker.ControlViewWalker.GetParent(el);
       }
       var c = pick.Current;
-      d["name"] = c.Name ?? ""; d["type"] = c.ControlType.ProgrammaticName.Replace("ControlType.", "");
+      d["name"] = c.Name ?? ""; d["type"] = Kind(c.ControlType);
       d["help"] = ((c.HelpText ?? "") + " " + (c.AutomationId ?? "")).Trim(); d["password"] = c.IsPassword; d["known"] = true;
       return d;
     });
@@ -364,7 +500,13 @@ static class Native {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-  [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+  [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] public static extern int SetStretchBltMode(IntPtr dc, int mode);
+  [DllImport("gdi32.dll")] public static extern bool StretchBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int sw, int sh, uint op);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int left, top, right, bottom; }
   [DllImport("user32.dll")] static extern bool ClipCursor(ref RECT r);
   [DllImport("user32.dll")] static extern bool ClipCursor(IntPtr none);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);

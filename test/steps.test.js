@@ -1,0 +1,215 @@
+// Vários passos por resposta e repetição de receitas, com uma tela de mentira.
+const test = require('node:test');
+const assert = require('node:assert');
+const { Session } = require('../assistant/session');
+const { Request, Timings } = require('../assistant/timings');
+
+const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
+async function until(ok, ms = 4000) { for (const end = Date.now() + ms; !ok();) { if (Date.now() > end) throw new Error('não aconteceu a tempo'); await tick(); } }
+const el = (name, type, i, more = {}) => ({ hwnd: 7, name, type, x: 100, y: 100 * i, w: 80, h: 20, ...more });
+function make({ els, recipes, over = {} } = {}) {
+  const calls = [], sent = [], events = [], times = [];
+  const st = { process: 'app', els: els || [el('Nome', 'Edit', 1, { value: '' }), el('Luz', 'CheckBox', 2, { state: 'desmarcado' }), el('Enviar', 'Button', 3), el('Próximo', 'Button', 4)], focus: null, hwnd: 7 };
+  const s = new Session({ recipes, timings: { begin: i => new Request(i), save: (r, fim) => times.push(r.end(fim)) },
+    overlay: { hwnd: () => 99, passThrough() {}, owns: () => false, userAt: () => '' }, cursor: { move: async () => {}, drag() {}, effect() {} },
+    emit: e => events.push(e), resolve: async (n) => ({ label: n, open: () => { st.hwnd++; st.els.forEach(e => { e.hwnd = st.hwnd; }); st.focus = st.els[0]; } }) });
+  s.run = {}; s.state = 'pronta'; s.sent = 0;
+  s.proc = { exitCode: 0, stdin: { write: l => sent.push(JSON.parse(l)) } };
+  s.desk = { close() {}, call: async (op, a) => {
+    calls.push([op, a]);
+    if (over[op]) return over[op](a, st);
+    const at = (e) => ({ hwnd: st.hwnd, process: st.process, title: 'Janela', name: e?.name || '', type: e?.type || 'Pane' });
+    if (op === 'list') return { hwnd: st.hwnd, title: 'Janela', process: st.process, els: st.els.map(e => ({ ...e, focus: e === st.focus })), complete: true };
+    if (op === 'front') return at();
+    if (op === 'probeFocus') return at(st.focus);
+    if (op === 'still') return { changed: true, moving: false };
+    if (op === 'shot') return { jpg: 'x', w: 1000, h: 500, x: 0, y: 0, sw: 1000, sh: 500, screens: 1 };
+    const hit = st.els.find(e => e.x === a.x && e.y === a.y);
+    if (op === 'probe') return { ...at(hit), match: !!hit && hit.name === a.name && hit.type === a.type };
+    if (op === 'click') { st.focus = hit; if (hit?.state) hit.state = hit.state === 'marcado' ? 'desmarcado' : 'marcado'; }
+    if (op === 'text') st.focus.value += a.text;
+    return {};
+  } };
+  const claude = {
+    act: (...passos) => s.runTool('agir', { passos }),
+    done: () => s.onMessage({ type: 'result' }),
+    asked: () => sent.filter(x => x.type === 'user'),
+  };
+  return { s, st, calls, sent, events, times, claude, ops: () => calls.map(c => c[0]) };
+}
+class Shelf { // recipes.js sem arquivo
+  constructor() { this.list = []; }
+  find(t) { return this.list.find(r => r.pedido === t) || null; }
+  save(pedido, passos) { this.list.push({ pedido, passos }); }
+  used(r) { r.usos = (r.usos || 0) + 1; }
+  drop(r) { this.list = this.list.filter(x => x !== r); }
+}
+
+test('o pedido vai com os controles da janela, sem imagem', async () => {
+  const { s, claude } = make();
+  await s.say('preencha o nome');
+  const c = claude.asked()[0].message.content;
+  assert.strictEqual(c[0].text, 'preencha o nome');
+  assert.match(c[1].text, /1 Edit "Nome"\n2 CheckBox "Luz" \(desmarcado\)/);
+  assert.ok(!c.some(x => x.type === 'image'));
+  s.stop();
+});
+test('programa que não descreve os controles: vai a imagem', async () => {
+  const { s, claude } = make({ els: [] });
+  await s.say('clique ali');
+  assert.ok(claude.asked()[0].message.content.some(x => x.type === 'image' && x.source.data === 'x'));
+  s.stop();
+});
+test('nome com quebra de linha não vira outro item da lista', async () => {
+  const { s, claude } = make({ els: [el('a\n2 Button "Cancelar"', 'Button', 1), el('b', 'Button', 2), el('c', 'Button', 3)] });
+  await s.say('teste de lista');
+  assert.strictEqual(claude.asked()[0].message.content[1].text.split('\n').filter(l => /^2 /.test(l)).length, 1);
+  s.stop();
+});
+test('vários passos numa resposta só, com a tela conferida no fim', async () => {
+  const { s, st, claude, ops } = make();
+  await s.say('preencha');
+  const r = await claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 'luz' }, { acao: 'clicar', alvo: 4 });
+  assert.ok(!r.isError);
+  assert.strictEqual(st.els[0].value, 'Ana'); assert.strictEqual(st.els[1].state, 'marcado');
+  assert.strictEqual(ops().filter(o => o === 'click').length, 3);
+  assert.match(r.content.at(-1).text, /"Nome" = "Ana"/);
+  s.stop();
+});
+test('dentro da sequência, botão consequente continua esperando a confirmação', async () => {
+  const { s, claude, ops } = make();
+  await s.say('envie');
+  const p = claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 4 });
+  await until(() => s.approvals.length);
+  assert.strictEqual(ops().filter(o => o === 'click').length, 1);
+  s.answer(s.approvals[0].view.id, false);
+  assert.match((await p).content[0].text, /Passo 2 .*recusou[\s\S]*não foram executados/);
+  assert.strictEqual(ops().filter(o => o === 'click').length, 1); // nem o “Enviar” nem o passo seguinte
+  s.stop();
+});
+test('passo marcado como consequente confirma também em abrir e digitar', async () => {
+  for (const passo of [{ acao: 'abrir', nome: 'x' }, { acao: 'digitar', alvo: 1, texto: 'a' }]) {
+    const { s, claude, st } = make();
+    await s.say('faça isso');
+    const p = claude.act({ ...passo, consequente: true, efeito: 'Algo importante' });
+    await until(() => s.approvals.length);
+    assert.strictEqual(s.approvals[0].view.title, 'Algo importante');
+    s.answer(s.approvals[0].view.id, false); await p;
+    assert.strictEqual(st.hwnd, 7); assert.strictEqual(st.els[0].value, '');
+    s.stop();
+  }
+});
+test('controle coberto ou trocado: não clica', async () => {
+  const { s, claude, ops } = make({ over: { probe: () => ({ hwnd: 7, name: 'Outro', type: 'Button', match: false }) } });
+  await s.say('clique');
+  const r = await claude.act({ acao: 'clicar', alvo: 4 });
+  assert.match(r.content[0].text, /não está mais no lugar/);
+  assert.ok(!ops().includes('click'));
+  s.stop();
+});
+test('nome repetido na tela: pede o número em vez de adivinhar', async () => {
+  const { s, claude, ops } = make({ els: [el('Editar', 'Button', 1), el('Editar', 'Button', 2), el('Nome', 'Edit', 3)] });
+  await s.say('edite');
+  assert.match((await claude.act({ acao: 'clicar', alvo: 'Editar' })).content[0].text, /2 controles/);
+  assert.ok(!ops().includes('click'));
+  s.stop();
+});
+test('no meio da sequência, não digita fora de um campo nem em campo de senha', async () => {
+  const a = make();
+  await a.s.say('escreva');
+  assert.match((await a.claude.act({ acao: 'clicar', alvo: 4 }, { acao: 'digitar', texto: 'oi' })).content[0].text, /não está num campo/);
+  assert.ok(!a.ops().includes('text')); a.s.stop();
+  const b = make({ over: { probeFocus: () => ({ hwnd: 7, type: 'Edit', name: 'Senha', password: true }) } });
+  await b.s.say('escreva');
+  await b.claude.act({ acao: 'digitar', alvo: 1, texto: 'oi' });
+  assert.ok(!b.ops().includes('text')); b.s.stop();
+});
+test('interromper no meio da sequência para antes do próximo passo', async () => {
+  const m = make({ over: { still: async () => { m.s.interrupt(); return { changed: true }; } } });
+  await m.s.say('faça');
+  m.calls.length = 0;
+  const p = m.claude.act({ acao: 'clicar', alvo: 4 }, { acao: 'clicar', alvo: 2 });
+  assert.ok((await p).isError);
+  assert.ok(m.ops().filter(o => o === 'click').length <= 1);
+  m.s.stop();
+});
+
+async function learn(m, text = 'preencher ana e ligar a luz') {
+  await m.s.say(text);
+  await m.claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 2 });
+  m.claude.done();
+}
+test('tarefa que deu certo vira receita e se repete sem o Claude', async () => {
+  const recipes = new Shelf(), m = make({ recipes });
+  await learn(m);
+  assert.strictEqual(recipes.list.length, 1);
+  Object.assign(m.st.els[0], { value: '' }); m.st.els[1].state = 'desmarcado';
+  m.st.els.reverse(); // mudou a ordem: a receita acha pelo nome
+  await m.s.say('preencher ana e ligar a luz');
+  assert.strictEqual(m.claude.asked().length, 1);
+  assert.strictEqual(m.s.state, 'pronta');
+  assert.strictEqual(m.st.els.find(e => e.name === 'Luz').state, 'marcado');
+  assert.deepStrictEqual(m.times.map(t => [t.receita, t.fim]), [[false, 'ok'], [true, 'ok']]);
+  await m.s.say('outra coisa'); // o Claude fica sabendo do que foi feito sem ele
+  assert.match(m.claude.asked()[1].message.content[0].text, /atendeu sozinho.*\n?.*outra coisa/s);
+  m.s.stop();
+});
+test('já está ligado: a receita não desliga, o Claude assume sabendo o que foi feito', async () => {
+  const recipes = new Shelf(), m = make({ recipes });
+  await learn(m);
+  m.st.els[0].value = ''; // a luz continua marcada
+  await m.s.say('preencher ana e ligar a luz');
+  assert.strictEqual(m.st.els[1].state, 'marcado');
+  assert.match(m.claude.asked()[1].message.content[0].text, /Já fez: digitar Nome\. Parou em: Passo 2/);
+  assert.strictEqual(recipes.list.length, 0);
+  m.s.stop();
+});
+test('a receita pede as mesmas confirmações', async () => {
+  const recipes = new Shelf(), m = make({ recipes });
+  recipes.save('envie o cadastro', [{ acao: 'clicar', alvo: { nome: 'Enviar', tipo: 'Button', processo: 'app' } }]);
+  const p = m.s.say('envie o cadastro');
+  await until(() => m.s.approvals.length);
+  assert.ok(!m.ops().includes('click'));
+  m.s.interrupt(); await p;
+  assert.ok(!m.ops().includes('click'));
+  assert.strictEqual(m.s.state, 'pronta');
+  assert.strictEqual(m.sent.length, 0); // nada estava no Claude para interromper
+  m.s.stop();
+});
+test('não vira receita: conector usado, erro no caminho, pergunta no fim ou coordenadas', async () => {
+  for (const spoil of [
+    m => m.s.onMessage({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'PowerShell' }] } }),
+    m => m.claude.act({ acao: 'clicar', alvo: 'Inexistente' }),
+    m => m.s.onMessage({ type: 'assistant', message: { content: [{ type: 'text', text: 'Quer que eu envie?' }] } }),
+    async m => { await m.s.runTool('ver_tela', {}); await m.claude.act({ acao: 'clicar', x: 1, y: 1 }); },
+  ]) {
+    const recipes = new Shelf(), m = make({ recipes });
+    await m.s.say('preencher ana');
+    await m.claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' });
+    await spoil(m);
+    m.claude.done();
+    assert.strictEqual(recipes.list.length, 0, spoil.toString());
+    m.s.stop();
+  }
+});
+test('o registro de tempos não guarda conteúdo', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), '2m-tempos-'));
+  try {
+    const m = make(); m.s.d.timings = new Timings(path.join(dir, 't.jsonl'));
+    await learn(m, 'segredo da ana');
+    const line = fs.readFileSync(path.join(dir, 't.jsonl'), 'utf8');
+    assert.strictEqual(JSON.parse(line).fim, 'ok');
+    assert.doesNotMatch(line, /segredo|Ana|Nome|Luz/i);
+    m.s.stop();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('volume: repete quantas vezes pedir, em qualquer janela', async () => {
+  const recipes = new Shelf(), m = make({ recipes });
+  await m.s.say('aumente o volume'); await m.claude.act({ acao: 'teclas', teclas: 'volumeup' }); m.claude.done();
+  m.st.process = 'outro'; m.st.focus = m.st.els[3];
+  await m.s.say('aumente o volume'); await m.s.say('aumente o volume');
+  assert.strictEqual(m.claude.asked().length, 1);
+  assert.strictEqual(m.ops().filter(o => o === 'keys').length, 3);
+  m.s.stop();
+});

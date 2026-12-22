@@ -53,3 +53,9 @@ test('download: continua de onde parou, confere o hash e recusa arquivo adultera
     assert.deepStrictEqual(fs.readdirSync(dir), ['a']);
   } finally { srv.closeAllConnections(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('“para” no meio do pedido, com pausa, não apaga o que já foi dito', async () => {
+  const { j, out, st } = make(['Abra o Gmail e escreva', 'para', 'o Arthur']);
+  st.talking = true; await j.push(clip(), 1); await j.push(clip(), 2);
+  st.talking = false; await j.push(clip(), 3, 9);
+  assert.deepStrictEqual(out, [{ ev: 'final', text: 'Abra o Gmail e escreva para o Arthur', at: 1, end: 9 }]);
+});

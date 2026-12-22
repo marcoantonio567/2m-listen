@@ -8,6 +8,8 @@ const { spawn } = require('child_process');
 const gate = require('./gate');
 
 const RATE = 16000, WINDOW = 512;
+const PAUSE = 0.4;  // silêncio que fecha um trecho: ele já vai sendo transcrito enquanto a pessoa fala o resto
+const QUIET = 0.7;  // silêncio que encerra o pedido
 const HF = 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/';
 // tamanho e sha256 fixos: só entra o arquivo que foi testado
 const FILES = [
@@ -53,27 +55,29 @@ const NOISE = /^(yeah|yep|uh|um|hum|hm+|mm+|mhm|mm-?hmm|ah|eh|oh|thank you|you)$
 // Junta os trechos de fala em pedidos. Quem parou para pensar e continuou falando faz um pedido só.
 // decode(samples) -> texto; talking() -> a pessoa está falando agora?
 class Joiner {
+  // push(samples, at, end): at e end = quando o trecho começou e terminou de ser falado
   constructor({ decode, talking, emit }) { Object.assign(this, { decode, talking, emit }); this.jobs = []; this.parts = []; this.at = 0; this.busy = false; }
-  async push(samples, at) {
-    this.jobs.push({ samples, at });
+  async push(samples, at, end) {
+    this.jobs.push({ samples, at, end });
     if (this.busy) return;
     this.busy = true;
     while (this.jobs.length) {
       const job = this.jobs.shift();
       let text = '';
       try { text = String(await this.decode(job.samples)).trim(); } catch (e) { this.emit({ ev: 'error', code: 'outro', message: e.message }); }
-      if (gate.voiceCommand(text)) { this.parts = []; this.emit({ ev: 'final', text, at: job.at }); continue; } // “pare” não espera nada
+      // “pare” não espera nada. No meio de um pedido, só vale se for a última coisa dita (“abra o Gmail… para… o Arthur”)
+      if (gate.voiceCommand(text) && (!this.parts.length || (!this.jobs.length && !this.talking()))) { this.parts = []; this.emit({ ev: 'final', text, at: job.at }); continue; }
       const bare = text.replace(/[.,!?…]+/g, '').trim();
       // letras de outro alfabeto: o modelo errou o idioma
       if (!bare || NOISE.test(bare) || !/[a-z0-9à-ÿ]/i.test(bare)) { if (bare || job.samples.length > RATE) this.missed = true; }
-      else { if (!this.parts.length) this.at = job.at; this.parts.push(text); }
+      else { if (!this.parts.length) this.at = job.at; this.parts.push(text); this.end = job.end; }
       this.flush();
     }
     this.busy = false;
   }
   flush() {
     if (this.jobs.length || this.talking()) return;
-    if (this.parts.length) this.emit({ ev: 'final', text: this.parts.join(' '), at: this.at });
+    if (this.parts.length) this.emit({ ev: 'final', text: this.parts.join(' '), at: this.at, ...(this.end ? { end: this.end } : {}) });
     else if (this.missed) this.emit({ ev: 'rejected', text: '' });
     this.parts = []; this.missed = false;
   }
@@ -102,17 +106,17 @@ async function main([dir, cmd, ...args]) {
         tokens: f('tokens.txt'), modelType: 'nemo_transducer', provider: 'cpu', numThreads: Math.max(1, Math.min(4, require('os').cpus().length >> 1)),
       },
     });
-    vad = new sherpa.Vad({ sileroVad: { model: f('silero_vad.onnx'), threshold: 0.5, minSilenceDuration: 0.7, minSpeechDuration: 0.2, maxSpeechDuration: 25, windowSize: WINDOW }, sampleRate: RATE, numThreads: 1 }, 60);
+    vad = new sherpa.Vad({ sileroVad: { model: f('silero_vad.onnx'), threshold: 0.5, minSilenceDuration: PAUSE, minSpeechDuration: 0.2, maxSpeechDuration: 25, windowSize: WINDOW }, sampleRate: RATE, numThreads: 1 }, 60);
   } catch (e) { return fail('modelo', e.message); }
 
   const joiner = new Joiner({
-    emit, talking: () => vad.isDetected(),
+    emit, talking: () => talking,
     decode: async (samples) => { const s = rec.createStream(); s.acceptWaveform({ samples, sampleRate: RATE }); return (await rec.decodeAsync(s)).text; },
   });
   // guarda os últimos 40 s para recortar a fala com uma folga: o detector come o começo das palavras curtas
   const ring = new Float32Array(RATE * 40);
   const cut = (from, to) => { const a = new Float32Array(to - from); for (let i = from; i < to; i++) a[i - from] = ring[i % ring.length]; return a; };
-  let total = 0, rest = Buffer.alloc(0), talking = false, lastLevel = -1, zeros = 0, started = false;
+  let total = 0, rest = Buffer.alloc(0), talking = false, quietAt = 0, lastLevel = -1, zeros = 0, started = false;
 
   const mic = spawn(cmd, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   let err = '';
@@ -132,12 +136,14 @@ async function main([dir, cmd, ...args]) {
       for (let i = 0; i < WINDOW; i++) { w[i] = rest.readInt16LE((o + i) * 2) / 32768; ring[(total + i) % ring.length] = w[i]; peak = Math.max(peak, Math.abs(w[i])); }
       total += WINDOW;
       vad.acceptWaveform(w);
-      const now = vad.isDetected();
+      // depois do fim de um trecho, ainda conta como falando até completar QUIET de silêncio
+      if (vad.isDetected()) quietAt = total + (QUIET - PAUSE) * RATE;
+      const now = total < quietAt;
       if (now !== talking) { talking = now; emit({ ev: 'hearing', on: now }); if (!now) setImmediate(() => { if (!joiner.busy) joiner.flush(); }); }
       while (!vad.isEmpty()) {
         const s = vad.front(false); vad.pop();
         const from = Math.max(0, total - ring.length, s.start - RATE * 0.3), to = Math.min(total, s.start + s.samples.length + RATE * 0.1);
-        joiner.push(cut(Math.floor(from), Math.floor(to)), Date.now() - Math.round((total - s.start) / RATE * 1000));
+        joiner.push(cut(Math.floor(from), Math.floor(to)), Date.now() - Math.round((total - s.start) / RATE * 1000), Date.now() - Math.round((total - s.start - s.samples.length) / RATE * 1000));
       }
       if (total % (WINDOW * 5) === 0) { const v = level(w); if (v !== lastLevel) { lastLevel = v; emit({ ev: 'level', v }); } }
       zeros = peak === 0 ? zeros + 1 : 0;

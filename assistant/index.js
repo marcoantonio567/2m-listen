@@ -7,6 +7,8 @@ const { Session } = require('./session');
 const { Messages, fromEvent, place } = require('./messages');
 const { createCursor } = require('./cursor');
 const { Voice } = require('./voice');
+const { Recipes } = require('./recipes');
+const { Timings } = require('./timings');
 const helper = require('./helper');
 
 const STOP_KEY = 'Control+Alt+P';
@@ -48,6 +50,23 @@ function setFocusable(v) {
   if (v) overlay.focus();
 }
 
+// Sem o processo que a desenha, a janela continua lá, mas transparente. Recarregar traz o botão de volta.
+// Depois de 3 quedas em um minuto, para de tentar: abrir o app pelo atalho tenta de novo (reveal).
+let falls = [];
+function recover() {
+  const now = Date.now();
+  falls = [...falls.filter(t => now - t < 60000), now];
+  if (falls.length > 3) return;
+  setTimeout(() => { if (overlay && !overlay.isDestroyed() && overlay.webContents.isCrashed()) overlay.webContents.reload(); }, 500);
+}
+// o app foi aberto de novo com uma cópia já em uso: mostra o painel dela
+function reveal() {
+  if (!overlay || overlay.isDestroyed()) return setEnabled(true);
+  if (overlay.webContents.isCrashed()) { falls = []; overlay.webContents.reload(); }
+  setOpen(true);
+  overlay.showInactive(); overlay.moveTop();
+}
+
 function createOverlay() {
   if (overlay && !overlay.isDestroyed()) return;
   overlay = new BrowserWindow({
@@ -61,7 +80,7 @@ function createOverlay() {
   overlay.setContentProtection(true); // fora das capturas: a IA vê o que está atrás do painel
   overlay.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   overlay.webContents.on('will-navigate', e => e.preventDefault());
-  overlay.webContents.on('render-process-gone', () => { if (session) session.stop('A interface do assistente parou.'); });
+  overlay.webContents.on('render-process-gone', () => { if (session) session.stop('A interface do assistente parou.'); recover(); });
   overlay.on('blur', () => setFocusable(false));
   overlay.on('closed', () => { if (session) session.stop(); overlay = null; });
   overlay.loadFile(path.join(__dirname, 'index.html'));
@@ -167,14 +186,15 @@ function startMenuItem(name) {
 }
 async function resolve(target) {
   if (!target) throw new Error('Informe o que abrir.');
-  if (/^https?:\/\//i.test(target)) return { label: new URL(target).host, open: () => shell.openExternal(target) };
+  if (/^https?:\/\//i.test(target)) return { label: new URL(target).host, web: true, open: () => shell.openExternal(target) };
+  if (/^ms-settings:[a-z0-9-]*$/i.test(target)) return { label: 'Configurações do Windows', web: true, open: () => shell.openExternal(target) }; // só abre a tela; nada muda sozinho
   const openPath = async (p) => { const err = await shell.openPath(p); if (err) throw new Error(err); };
   if (/^[a-z]:[\\/]/i.test(target)) { // só caminhos locais; \\servidor fica de fora
     if (!fs.existsSync(target)) throw new Error('Não encontrei: ' + target);
     const isDir = fs.statSync(target).isDirectory();
     return { label: path.basename(target) || target, file: isDir ? null : target, open: () => openPath(target) };
   }
-  if (/[\\/:]/.test(target)) throw new Error('Use um endereço https://, um caminho local completo ou o nome de um programa.');
+  if (/[\\/:]/.test(target)) throw new Error('Use um endereço https://, uma tela ms-settings:, um caminho local completo ou o nome de um programa.');
   const item = startMenuItem(target);
   if (!item) throw new Error(`Não achei “${target}” no Menu Iniciar. Tente a tecla win e digite o nome.`);
   return { label: item.label, open: () => openPath(item.full) };
@@ -185,6 +205,13 @@ const voice = new Voice({
   open: (handlers) => helper.startLocalVoice(path.join(app.getPath('userData'), 'assistente-fala'), handlers),
   note: (text) => { const ev = { type: 'log', kind: 'aviso', text }; send(ev); announce(ev); },
 });
+
+// ---------------------------------------------------------------- tarefas aprendidas e tempos
+let recipes = null;
+function forgetRecipes() {
+  recipes.clear();
+  const ev = { type: 'log', kind: 'aviso', text: 'Receitas apagadas.' }; send(ev); announce(ev);
+}
 
 // ---------------------------------------------------------------- sessão
 function startSession() {
@@ -208,6 +235,8 @@ function startSession() {
     },
     cursor,
     resolve,
+    recipes,
+    timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
       if (ev.type === 'status') {
         if (ev.approval && !open) setOpen(true);
@@ -253,6 +282,7 @@ const actions = {
     { label: 'Modelo (vale na próxima sessão)', submenu: MODELS.map(([model, label]) => ({
       label, type: 'radio', checked: cfg.model === model, click: () => { cfg.model = model; saveCfg(); },
     })) },
+    { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
     { type: 'separator' },
     { label: 'Fechar o 2M Listen', click: () => { if (session) session.stop(); app.quit(); } },
   ]).popup({ window: overlay }),
@@ -263,6 +293,7 @@ const actions = {
 function init(d) {
   deps = d;
   loadCfg();
+  recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;
     // só a janela do assistente manda aqui: é por onde passam as confirmações
@@ -282,4 +313,4 @@ function init(d) {
 function dispose() { if (session) session.stop(); if (overlay && !overlay.isDestroyed()) overlay.destroy(); overlay = null; cursor.dispose(); }
 const visible = () => !!overlay && !overlay.isDestroyed();
 
-module.exports = { init, dispose, visible };
+module.exports = { init, dispose, visible, reveal };

@@ -23,19 +23,24 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
 - **Parar**: diga “pare” ou clique em **■ Interromper**, que aparece ao lado do botão flutuante (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até o botão, o assistente espera você clicar.
 - **Confirmação**: enviar, comprar, excluir, instalar, rodar comandos, alterar arquivos e afins esperam o seu clique em **Permitir uma vez**. Por voz só dá para recusar.
+- **Rapidez**: o assistente lê os botões e campos da janela em uso pela acessibilidade do Windows, faz vários passos por resposta e só usa imagem quando o programa não descreve os próprios controles.
+- **Receitas**: uma tarefa que deu certo é repetida sem consultar o Claude quando você faz o mesmo pedido, com as mesmas confirmações. Se algo na tela estiver diferente, o Claude assume e a receita antiga é descartada.
+  Só vira receita o que você disse por inteiro: pedidos que dependem do dia, da conversa ou de conectores continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
 - **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 670 MB).
-  Com o microfone ligado, ele usa por volta de 1 GB de memória. O texto sai 1 a 3 segundos depois que você para de falar; para interromper, “pare agora” é mais certeiro que só “pare”.
+  Com o microfone ligado, ele usa por volta de 1 GB de memória. O texto sai 1 a 2 segundos depois que você para de falar; para interromper, “pare agora” é mais certeiro que só “pare”.
   Se o reconhecimento local não abrir, o app avisa e usa o do Windows (*Privacidade → Fala → Reconhecimento de fala online*), que envia o áudio à Microsoft.
 - **Voz das respostas**: voz neural em português do Brasil, gerada no próprio computador: grátis, sem conta e sem enviar o texto. No primeiro uso o app baixa o modelo (145 MB); durante a sessão ela usa perto de 400 MB de memória.
   Enquanto baixa, ou se ela falhar ou demorar demais, quem fala é a voz instalada no Windows. O botão **🔊** do painel liga e desliga a fala. Para trocar de voz, mude `SPEAKER` em `assistant/voice-local.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
-- Botão direito no botão flutuante: escolher o modelo do Claude ou fechar o 2M Listen.
+- Botão direito no botão flutuante: escolher o modelo do Claude, apagar as receitas ou fechar o 2M Listen.
 
 ## Dados e privacidade
-Durante a sessão, capturas da tela e os seus pedidos vão para o Claude; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
+Durante a sessão, vão para o Claude os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
 
 Tudo fica em `%APPDATA%\2M Listen`:
 - `assistente.json`: modelo, leitura em voz alta e posição do botão.
+- `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
+- `assistente-tempos.jsonl`: duração de cada etapa dos pedidos, sem o conteúdo deles. `npm run tempos` mostra o resumo por dia.
 - `assistente-voz`: modelo do reconhecimento de fala.
 - `assistente-fala`: modelo da voz das respostas.
 - `assistente-bin`: auxiliar do Windows, compilado de `assistant/helper.cs` na primeira sessão.
@@ -43,7 +48,8 @@ Tudo fica em `%APPDATA%\2M Listen`:
 
 ## Código
 - `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com o Claude e as ações.
-- `assistant/helper.cs` e `helper.js`: mouse, teclado, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
+- `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
+- `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
 - `assistant/voice.js`, `voice-local.js` e `voice-text.js`: voz das respostas, com o modelo [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) da Supertone (OpenRAIL-M).
 - `assistant/gate.js`: o que precisa de confirmação. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
 - `npm test` roda os testes.

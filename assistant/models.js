@@ -184,7 +184,8 @@ class Models {
     const later = codex ? (now && this.words(now) !== this.words(next) ? this.words(next) : '') : claude !== saved ? `modelo ${CLAUDE[saved] || saved}` : '';
     return {
       ia: codex ? 'Codex' : 'Claude', asked, later, which, at,
-      standard: codex ? `modelo ${name(this.standard)}, esforço ${effortName(this.standardEffort(this.standard))}` : 'modelo Sonnet, esforço definido pelo Claude',
+      // o mesmo a que “Restaurar padrão” volta
+      standard: codex ? `modelo ${name(this.base)}${this.base !== this.standard ? ` (modo rápido; o do Codex é ${name(this.standard)})` : ''}, esforço ${effortName(this.standardEffort(this.base))}` : 'modelo Sonnet, esforço definido pelo Claude',
       session: last && (last.modelo_sessao || last.esforco_sessao) ? `modelo ${name(last.modelo_sessao)}, esforço ${effortName(last.esforco_sessao)}` : UNKNOWN,
       confirmed: `modelo ${name(last?.modelo_efetivo)}${last?.fallback ? ` (o Codex trocou; o solicitado era ${name(last.modelo_solicitado)})` : ''}, esforço ${effortName(last?.esforco_efetivo)}`,
       source: last?.fonte || '', fallback: !!last?.fallback, none: !last, notes: codex ? next.notes : [],
@@ -220,6 +221,8 @@ class Models {
   run(c, engine) {
     if (c.type === 'status') return { text: this.describe(engine) };
     if (c.type === 'list') return { text: this.list(c) };
+    if (c.type === 'profiles') return { text: this.profiles() };
+    if (c.type === 'when') return { text: engine === 'codex' ? this.when() : `No Claude, a troca de modelo vale na próxima sessão. No Codex: ${this.when()}` };
     if (c.type === 'fast') return this.setFast(c.on);
     if (c.type === 'reset') return this.choose({ ...(c.model ? { model: '' } : {}), ...(c.effort ? { effort: '' } : {}) });
     if (c.type === 'missing') return { ok: false, text: this.catalog ? `Não há um modelo “${c.name}” na sua conta. Disponíveis: ${this.names()}.` : this.noList() };
@@ -227,10 +230,15 @@ class Models {
     if (c.ids.length === 1) return this.choose({ model: c.ids[0], effort: c.effort });
     return { question: 'Qual destes modelos?', options: c.ids.slice(0, 5).map(id => ({ label: this.label(id), text: `Usar o modelo ${this.label(id)}${c.effort ? ` com esforço ${effortName(c.effort)}` : ''}` })) };
   }
-  list({ models, efforts }) {
+  list({ models, efforts, ids }) {
     if (!this.catalog) return this.noList();
+    if (ids) return ids.map(id => `Esforços de ${this.label(id)}: ${this.effortNames(id)}.`).join(' ');
     const { model } = this.next();
     return [models && `Modelos do Codex: ${this.names()}.`, efforts && `Esforços de ${this.label(model)}: ${this.effortNames(model)}.`, `Perfis: rápido, equilibrado e raciocínio aprofundado. Os detalhes estão em ⚙.`].filter(Boolean).join(' ');
+  }
+  profiles() {
+    const { model } = this.next();
+    return ['Os perfis só mudam o esforço, não o modelo.', ...PROFILES.map(p => `${p.label} (esforço ${effortName(p.effort)}): ${p.text}${this.accepts(model, p.effort) ? '' : ` ${this.label(model)} não aceita este esforço.`}`)].join(' ');
   }
 }
 
@@ -252,10 +260,15 @@ const level = (s) => s && LEVELS.find(([w]) => re(`(?:${w})`).test(s))?.[1];
 const EFFORT = '(?:nivel de )?(?:esforco|raciocinio)(?: de raciocinio)?';
 const TO = '(?: (?:para|pra|pro|ao|a|o|os|as|em|no|com|um|de|do|como|nivel)\\b)*';
 
-const STATUS = [re(`(?:com )?(?:qual|que|quais)(?: (?:e|eh|sao|foi))? ${SUBJECT} ${IN_USE}`), re(`(?:(?:eu|voce|vc) )?(?:estou|esta|ta|to) usando (?:qual|que) ${SUBJECT}`), re(`${SUBJECT} (?:atual|atuais|em uso)`)];
+const STATUS = [re(`(?:com )?(?:qual|que|quais)(?: (?:e|eh|sao|foi))? ${SUBJECT}(?: (?:e|eh) (?:esse|este))? ${IN_USE}`), re(`(?:qual|que)(?: (?:e|eh))?(?: a)? ia ${IN_USE}`), re(`(?:(?:eu|voce|vc) )?(?:estou|esta|ta|to) usando (?:qual|que) ${SUBJECT}`), re(`${SUBJECT} (?:atual|atuais|em uso)`)];
 const STATUS_BARE = re(`(?:qual|quais)(?: (?:e|eh|sao))? ${SUBJECT}`); // sem “estou usando”, só se for claro que é da IA
 const LIST = re('(?:(?:quais|que)(?: (?:sao|os|as))*|(?:liste|listar?|mostr[ae]r?|ver|veja)(?: (?:me|os|as|quais|sao))*) (?:modelos|esforcos|niveis|perfis)(?: (?:e|de) (?:(?:os|quais) )?(?:modelos|esforcos|esforco|niveis|perfis|raciocinio|ia))*'
   + '( (?:(?:que )?(?:estao |sao )?(?:disponiveis|compativeis|existentes|existem)|(?:que )?(?:eu )?(?:posso|consigo|da para|da pra) (?:usar|escolher)|(?:que )?(?:voce )?(?:tem|aceita|oferece))(?: com (?:o |este |esse )?modelo(?: atual)?)?)?');
+// “quais esforços o GPT 6.2 Sol aceita”, “quais esforços são compatíveis com o Luna”
+const LIST_OF = re('(?:quais|que)(?: (?:sao|os))* (?:esforcos|niveis)(?: de (?:esforco|raciocinio))? (?:(?:que )?(?:o )?(?:modelo )?(.+?) (?:aceita|suporta|oferece|permite|tem)|(?:(?:que )?(?:sao|estao) )?(?:compativeis|disponiveis|aceitos)(?: (?:com|para|pra|pelo|no|em|o|modelo))+ (.+))');
+// “perfis” sozinho pode ser de qualquer coisa: só com o raciocínio, o Codex ou o nome de um deles por perto
+const PROFILE_TALK = re('(?:(?:me )?(?:expli\\w+|descrev\\w+)|(?:quais|que|qual|como)(?: (?:e|eh|sao|funcionam|a|as))*(?: diferencas?(?: (?:entre|de|dos))?)?)(?: (?:os|o|dos|entre))* (?:perfis|perfil)( (?:(?:de|e|o|do|da|ou|existem|disponiveis|raciocinio|esforco|ia|codex|rapido|equilibrado|aprofundado) ?)+)?');
+const WHEN = re(`quando (?:e que )?(?:(?:a|uma|essa|esta) )?(?:troca|mudanca|alteracao|escolha) (?:de |do )?${SUBJECT} (?:entra(?:ra)? em vigor|(?:passa|comeca) a valer|vale|e aplicada|faz efeito)|quando (?:entra em vigor|vale) (?:a )?(?:troca|mudanca|alteracao|escolha) (?:de |do )?${SUBJECT}`);
 const RESET = [re(`${BACK}${TO} ${SUBJECT}(?: (?:para|pra|ao|o))* (?:padrao|padroes)`), re(`${BACK}${TO} (?:padrao|padroes) ${SUBJECT}`)];
 const SET_EFFORT = re(`(?:${VERB})?${TO} ?${EFFORT}(?: do modelo)?${TO} (${LEVEL})`);
 const SET_PROFILE = re(`(?:${VERB})?${TO} ?(?:perfil(?: de raciocinio)?(?: de)?(?: raciocinio)?|(?:modo (?:de )?)?raciocinio) (rapido|equilibrado|aprofundado|profundo)`);
@@ -268,13 +281,31 @@ const NUMBERS = { zero: 0, um: 1, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6
 const spoken = (s) => s.split(' ').map(w => NUMBERS[w] ?? w).join(' ').replace(/(\d) ponto (\d)/g, '$1.$2');
 const tokens = (s) => spoken(plain(s)).split(' ').filter(w => w && w !== 'gpt');
 
+// os modelos com todas estas palavras no nome; o nome completo ganha dos parecidos
+function named(want, models) {
+  if (!want.length) return [];
+  const hits = models.filter(x => { const k = tokens(`${x.id} ${x.label}`); return want.every(w => k.includes(w)); });
+  const exact = hits.filter(x => tokens(x.label).length === want.length || tokens(x.id).length === want.length);
+  return (exact.length ? exact : hits).map(x => x.id);
+}
+const isName = (s) => /^gpt \d[\d.]*(?: \w+)?$/.test(s);
+
 function parse(text, models) {
   const all = plain(text), about = /\b(?:codex|da ia|de ia)\b/.test(all), t = all.replace(PRE, '').replace(POST, '');
   const has = { model: /\bmodelos?\b/.test(t), effort: /\b(?:esforcos?|raciocinio|niveis)\b/.test(t) };
   if (STATUS.some(r => r.test(t)) || (STATUS_BARE.test(t) && (about || has.effort))) return { type: 'status', query: true };
   const f = FAST.exec(t);
   if (f) return { type: 'fast', on: !/^(?:des|tir|sai)/.test(f[1]) };
-  const l = LIST.exec(t);
+  if (WHEN.test(t)) return { type: 'when', query: true };
+  const p = PROFILE_TALK.exec(t);
+  if (p && (p[1]?.trim() || about)) return { type: 'profiles', query: true };
+  const of = LIST_OF.exec(t), whose = of && spoken(of[1] || of[2]);
+  if (whose) {
+    const ids = named(tokens(whose), models);
+    if (ids.length) return { type: 'list', query: true, efforts: true, ids };
+    if (isName(whose)) return { type: 'missing', query: true, name: whose };
+  }
+  const l = LIST.exec(t.replace(/ (?:do|no) codex\b/g, ''));
   if (l && (l[1] || about || has.effort)) return { type: 'list', query: true, models: has.model || !has.effort, efforts: has.effort || !has.model };
   if (RESET.some(r => r.test(t)) || (about && re(`${BACK}${TO} padrao`).test(t))) return { type: 'reset', model: has.model || !has.effort, effort: has.effort || !has.model };
   let m = SET_PROFILE.exec(t);
@@ -285,11 +316,9 @@ function parse(text, models) {
   m = SET_MODEL.exec(t);
   const name = m && spoken(m[1]), want = m ? tokens(m[1]) : [];
   if (!want.length) return null;
-  const hits = models.filter(x => { const k = tokens(`${x.id} ${x.label}`); return want.every(w => k.includes(w)); });
-  const exact = hits.filter(x => tokens(x.label).length === want.length || tokens(x.id).length === want.length);
-  const ids = (exact.length ? exact : hits).map(x => x.id);
+  const ids = named(want, models);
   if (ids.length) return { type: 'model', ids, effort: level(m[2]) };
-  return /^gpt \d[\d.]*(?: \w+)?$/.test(name) ? { type: 'missing', name } : null;
+  return isName(name) ? { type: 'missing', name } : null;
 }
 
 module.exports = { Models, PROFILES, parse, toCatalog, effortName };

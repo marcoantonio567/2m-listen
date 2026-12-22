@@ -54,10 +54,25 @@ test('painel: perfis pelo esforço, sem “ultra”, com a data de saída e as d
   assert.match(v.models[0].description, /^Rápido e econômico/);
   assert.match(v.when, /próxima sessão/);
 });
+test('o padrão mostrado é aquele a que “Restaurar padrão” volta, também no modo rápido', () => {
+  const m = new Models({ cfg: { fast: true, codexModel: 'gpt-6.2-sol' } });
+  m.setCatalog([...LIST, entry('gpt-6.1-terra', 'GPT-6.1 Terra', ['low', 'medium'])]);
+  assert.strictEqual(m.report('codex').standard, 'modelo GPT-6.1 Terra (modo rápido; o do Codex é GPT-6.3-Astra), esforço baixo');
+  m.reset(); assert.strictEqual(m.next().model, 'gpt-6.1-terra');
+  m.setFast(false); assert.strictEqual(m.report('codex').standard, 'modelo GPT-6.3-Astra, esforço baixo');
+  assert.strictEqual(m.next().model, 'gpt-6.3-astra');
+});
 test('o que é pedido sobre o modelo e o que é tarefa', () => {
   const { models } = toCatalog(LIST), of = (t) => parse(t, models);
   for (const t of ['Qual modelo e esforço estou usando?', 'Codex, que modelo você está usando agora?', 'qual o esforço de raciocínio', 'modelo atual']) assert.strictEqual(of(t)?.type, 'status', t);
   for (const t of ['Quais modelos estão disponíveis?', 'liste os modelos e esforços compatíveis', 'quais esforços eu posso usar']) assert.strictEqual(of(t)?.type, 'list', t);
+  for (const t of ['quais modelos do Codex estão disponíveis?', 'quais esforços são compatíveis com o modelo atual']) assert.strictEqual(of(t)?.type, 'list', t);
+  for (const t of ['quais esforços o GPT 6.2 Sol aceita?', 'quais esforços são compatíveis com o GPT seis ponto dois Sol']) assert.deepStrictEqual(of(t)?.ids, ['gpt-6.2-sol'], t);
+  assert.strictEqual(of('quais esforços o GPT 9 aceita').type, 'missing');
+  for (const t of ['que modelo é esse que você está usando', 'qual IA estou usando']) assert.strictEqual(of(t)?.type, 'status', t);
+  for (const t of ['explique os perfis de raciocínio', 'qual a diferença entre os perfis rápido e equilibrado', 'quais são os perfis do Codex']) assert.strictEqual(of(t)?.type, 'profiles', t);
+  for (const t of ['quando a troca de modelo entra em vigor?', 'quando vale a troca do modelo e do esforço']) assert.strictEqual(of(t)?.type, 'when', t);
+  for (const t of ['explique os perfis', 'explique o perfil do cliente', 'quais são os perfis do Instagram', 'quando a mudança entra em vigor', 'quais níveis o tanque tem', 'quais esforços a viga aceita', 'explique o perfil do Codex no GitHub']) assert.strictEqual(of(t), null, t);
   for (const t of ['use o modelo GPT-6.2 Sol', 'mude para o gpt seis ponto dois sol']) assert.deepStrictEqual(of(t).ids, ['gpt-6.2-sol'], t);
   assert.deepStrictEqual(of('use o modelo Astra com esforço alto'), { type: 'model', ids: ['gpt-6.3-astra'], effort: 'high' });
   assert.strictEqual(of('use o modelo sol').ids.length, 2);
@@ -103,6 +118,22 @@ test('no Claude, o modelo confirmado é o que vem na resposta; avisos do CLI nã
   h.s.onMessage({ type: 'result', is_error: false });
   await h.s.say('dois'); h.s.onMessage({ type: 'result', is_error: true, result: 'falhou' });
   assert.deepStrictEqual(rows.map(r => [r.provedor, r.modelo_solicitado, r.modelo_efetivo, r.esforco_efetivo, r.fonte, r.status]), [['anthropic', 'sonnet', 'claude-sonnet-5-6', null, 'assistant.message.model', 'ok'], ['anthropic', 'sonnet', null, null, null, 'erro']]);
+});
+
+test('por voz: esforços de um modelo, trade-offs dos perfis e quando a troca vale', () => {
+  const m = make();
+  const ask = (t, engine = 'codex') => m.run(m.command(t), engine).text;
+  assert.strictEqual(ask('quais esforços o GPT 6.2 Sol aceita'), 'Esforços de GPT-6.2-Sol: baixo, médio, alto.');
+  assert.match(ask('explique os perfis de raciocínio'), /só mudam o esforço.*Rápido \(esforço baixo\).*Equilibrado \(esforço médio\).*aprofundado \(esforço alto\).*demora mais e gasta mais tokens/);
+  assert.doesNotMatch(ask('explique os perfis de raciocínio'), /não aceita/);
+  m.choose({ model: 'gpt-6-sol' });
+  assert.match(ask('explique os perfis de raciocínio'), /GPT-6-Sol não aceita este esforço\. Equilibrado/);
+  const when = 'quando a troca de modelo entra em vigor';
+  assert.match(ask(when), /próxima sessão com o Codex/);
+  m.open({ standard: 'gpt-6.3-astra', provider: 'openai' }); assert.match(ask(when), /próximo pedido, sem reiniciar/);
+  m.begin({ engine: 'codex', asked: {}, origin: {} }); assert.match(ask(when), /o que está em andamento termina como começou/);
+  assert.match(ask(when, 'claude'), /^No Claude, a troca de modelo vale na próxima sessão/);
+  assert.strictEqual(m.cfg.codexEffort, '');
 });
 
 // ------------------------------------------------------------ registro

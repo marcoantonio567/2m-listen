@@ -37,6 +37,13 @@ async function play(name) {
   } catch {} // sem saída de som, as mensagens na tela continuam
 }
 
+// ------------------------------------------------------------ qual IA (só dá para trocar com a sessão parada)
+const engines = [...document.querySelectorAll('#engine button')];
+function showEngine(engine) {
+  for (const b of engines) { const on = b.dataset.engine === engine; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }
+  for (const el of document.querySelectorAll('.ai')) el.textContent = { claude: 'Claude', codex: 'Codex' }[engine];
+}
+
 // ------------------------------------------------------------ estado
 function render() {
   document.body.dataset.state = state;
@@ -98,6 +105,7 @@ window.assistant.onEvent((ev) => {
   if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); }
   else if (ev.type === 'open') setOpen(ev.open);
   else if (ev.type === 'config') showConfig(true);
+  else if (ev.type === 'engine') showEngine(ev.engine);
   else if (ev.type === 'permissions') { if (!$('config').hidden) loadConfig(); }
   else if (ev.type === 'log') add(ev.kind, ev.text);
   else if (ev.type === 'reply') add('resposta', ev.text);
@@ -120,6 +128,10 @@ window.assistant.onEvent((ev) => {
 
 // ------------------------------------------------------------ botões
 $('btn-start').onclick = () => act('start');
+engines.forEach((b, i) => {
+  b.onclick = () => act('engine', b.dataset.engine);
+  b.onkeydown = (e) => { if (/^Arrow/.test(e.key)) { const other = engines[1 - i]; other.focus(); other.click(); } };
+});
 // o ✕ aparece onde estava o Interromper: o segundo clique de um clique duplo não pode encerrar a sessão
 $('btn-stop').onclick = $('mini-stop').onclick = () => { if (Date.now() - interruptedAt > 800) act('stop'); };
 for (const b of [$('btn-int'), $('mini-int')]) {
@@ -167,4 +179,4 @@ draggable($('orb'), () => act('open', true));
 draggable($('head'));
 document.addEventListener('contextmenu', (e) => { e.preventDefault(); act('menu'); });
 
-act('ready').then((r) => { state = r.state; sounds = r.cfg.sounds; setOpen(r.open); render(); });
+act('ready').then((r) => { state = r.state; sounds = r.cfg.sounds; showEngine(r.cfg.engine); setOpen(r.open); render(); });

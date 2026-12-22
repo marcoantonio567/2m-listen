@@ -133,7 +133,7 @@ function forTool(name, input = {}, cwd = 'C:\\') {
   if (m) {
     const verb = plain(m[2].replace(/([a-z])([A-Z])/g, '$1_$2'));
     if (READ_VERB.test(verb)) return null;
-    const title = `Usar “${m[2]}” em ${m[1].replace(/^claude_ai_/, '').replace(/_/g, ' ')}`;
+    const title = `Usar “${m[2]}” em ${m[1].replace(/^(claude_ai|codex)_/, '').replace(/_/g, ' ')}`;
     return verb.split(/[^a-z0-9]+/).some(w => RISKY_TOOL.has(w)) ? risky(title, name) : mild(title, 'conector:' + name, title, name);
   }
   return risky(`Usar a ferramenta ${name}`);
@@ -147,7 +147,7 @@ const latin = (s) => s.replace(/[а-я]/g, c => ({ а: 'a', е: 'e', и: 'i', м
 function voiceCommand(text) {
   const t = latin(plain(text)).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
   if (/^(encerrar|encerre|terminar|finalizar|fechar) (a )?(sessao|secao)$/.test(t)) return 'encerrar';
-  if (/^((ei|opa|ok|nao|claude|assistente) )*(pare|para|parar|pode parar|cancela|cancelar|cancele|stop|nao|espera|chega|interrompe|interromper|interrompa)( (tudo|agora|ai|ja|isso|com isso|por favor|pare|para))*$/.test(t)) return 'parar';
+  if (/^((ei|opa|ok|nao|claude|codex|assistente) )*(pare|para|parar|pode parar|cancela|cancelar|cancele|stop|nao|espera|chega|interrompe|interromper|interrompa)( (tudo|agora|ai|ja|isso|com isso|por favor|pare|para))*$/.test(t)) return 'parar';
   if (STOP_SOUND.test(t)) return 'parar';
   return null;
 }

@@ -3,7 +3,7 @@
 Assistente de voz que controla o computador. Nasceu dentro do 2M Prompt e hoje é um programa independente.
 
 ## Abrir
-Precisa do Windows 10 ou 11, do Node.js e do Claude Code instalado e conectado à sua conta (`claude` no PATH).
+Precisa do Windows 10 ou 11, do Node.js e de pelo menos uma das IAs, instalada e conectada à sua conta: Claude Code (`claude` no PATH) ou Codex (`codex` no PATH, conectado com `codex login`).
 
 ```
 npm install
@@ -14,7 +14,9 @@ npm start
 
 ## Como usar
 Um **botão flutuante** fica por cima de qualquer programa. Clique nele, depois em **Iniciar sessão**, e fale o que quer fazer no computador.
-O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conectores da sua conta do Claude (Gmail, Drive etc.).
+O assistente vê a tela, usa mouse e teclado e também os conectores da sua conta do Claude ou do ChatGPT (Gmail, Drive etc.).
+- **Claude ou Codex**: escolha acima de **Iniciar sessão** ou no botão direito do botão flutuante. A escolha fica guardada e vale na próxima sessão; cada um tem o seu modelo. Confirmações, receitas e permissões liberadas são as mesmas nos dois, menos as de conectores, que são de cada conta.
+  Onde este texto diz “Claude”, vale para a IA escolhida.
 - **Só funciona em sessão**: antes de iniciar, nada ouve nem captura. A borda do botão indica o estado (verde = ativa, amarela = controlando) e o **✕** encerra.
   A sessão também acaba depois de 10 minutos sem uso.
 - **Mensagens na tela**: com o painel recolhido, o que o assistente tem a dizer aparece ao lado do botão, por cima dos programas e sem tirar o foco deles.
@@ -46,22 +48,23 @@ O assistente (Claude Code) vê a tela, usa mouse e teclado e também os conector
   - **Não entendi**: duas notas iguais; repita. **Interrompido**: duas notas descendo. **Erro**: duas notas quase iguais, descendo. **Sessão encerrada**: três notas descendo.
   O botão **🔔** do painel liga e desliga. Para mudar os sons, edite `SOUNDS` em `assistant/cues.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
-- Botão direito no botão flutuante: escolher o modelo do Claude, ver as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
+- Botão direito no botão flutuante: escolher a IA e o modelo, ver as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
 ## Dados e privacidade
-Durante a sessão, vão para o Claude os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
+Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
 
 Tudo fica em `%APPDATA%\2M Listen`:
-- `assistente.json`: modelo, toques ligados ou não e posição do botão.
+- `assistente.json`: IA, modelo de cada uma, toques ligados ou não e posição do botão.
 - `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
 - `assistente-permissoes.json`: o que você liberou com “Permitir sempre”.
 - `assistente-tempos.jsonl`: duração de cada etapa dos pedidos, sem o conteúdo deles. `npm run tempos` mostra o resumo por dia.
 - `assistente-voz`: modelo do reconhecimento de fala.
 - `assistente-bin`: auxiliar do Windows, compilado de `assistant/helper.cs` na primeira sessão.
-- `assistente`: pasta de trabalho do Claude, vazia de propósito.
+- `assistente`: pasta de trabalho da IA, vazia de propósito.
 
 ## Código
-- `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com o Claude e as ações.
+- `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com a IA e as ações.
+- `assistant/codex.js`: traduz o protocolo do Claude Code para o do Codex (`codex app-server`). `assistant/files.js`: arquivos e PowerShell no Codex, no lugar do terminal dele, que fica desligado para que tudo passe pelo `gate.js`.
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.

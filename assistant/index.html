@@ -18,7 +18,7 @@
     <div id="log" aria-live="polite">
       <div class="intro">
         <p>Fale o que você quer fazer em qualquer programa do computador.</p>
-        <p>Durante a sessão, o microfone fica ligado e capturas da sua tela são enviadas ao Claude. A sua fala vira texto aqui mesmo, no computador, sem enviar o áudio.</p>
+        <p>Durante a sessão, o microfone fica ligado e capturas da sua tela são enviadas ao <span class="ai">Claude</span>. A sua fala vira texto aqui mesmo, no computador, sem enviar o áudio.</p>
         <p>O assistente avisa com toques: <b>subindo</b>, pode falar; <b>um toque curto</b>, recebi o pedido; <b>descendo</b>, parei. As respostas aparecem escritas na tela.</p>
         <p>A seta laranja mostra onde o assistente vai clicar. Você pode mexer no mouse sem parar a tarefa; para interromper, diga “pare” ou clique em <b>Interromper</b>. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> encerra na hora.</p>
       </div>
@@ -38,6 +38,9 @@
     <div id="partial"></div>
     <div id="vu" title="Nível do microfone"><i></i></div>
     <footer>
+      <div id="engine" role="radiogroup" aria-label="Qual IA usar">
+        <button role="radio" data-engine="claude">Claude</button><button role="radio" data-engine="codex">Codex</button>
+      </div>
       <button id="btn-start" class="primary">Iniciar sessão</button>
       <div id="live">
         <button id="btn-mic" title="Ligar ou desligar o microfone" aria-label="Microfone">🎙</button>

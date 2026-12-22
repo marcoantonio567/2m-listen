@@ -3,11 +3,12 @@ const { app } = require('electron');
 const { execFileSync } = require('child_process');
 const assistant = require('./assistant');
 
-function claudeBin() {
+// name: claude ou codex
+function findBin(name) {
   try {
-    const out = execFileSync('where.exe', ['claude'], { encoding: 'utf8', windowsHide: true });
+    const out = execFileSync('where.exe', [name], { encoding: 'utf8', windowsHide: true });
     const lines = out.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    return lines.find(l => l.toLowerCase().endsWith('.exe')) || lines[0] || null;
+    return lines.find(l => l.toLowerCase().endsWith('.exe')) || lines.find(l => l.toLowerCase().endsWith('.cmd')) || lines[0] || null;
   } catch { return null; }
 }
 
@@ -24,7 +25,7 @@ app.setAppUserModelId('br.local.2mlisten');
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(() => assistant.init({
-    cleanEnv, claudeBin,
+    cleanEnv, findBin,
     showMain: () => {}, hasMain: () => false, closeMain: () => {}, isMain: () => false, // não há janela principal
   }));
   app.on('second-instance', () => { if (app.isReady()) assistant.reveal(); });

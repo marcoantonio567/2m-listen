@@ -12,6 +12,7 @@ const { Timings } = require('./timings');
 const { Permissions } = require('./permissions');
 
 const STOP_KEY = 'Control+Alt+P';
+const ENGINES = { claude: 'Claude', codex: 'Codex' };
 const MODELS = [['sonnet', 'Sonnet (mais rápido)'], ['opus', 'Opus (mais capaz)'], ['haiku', 'Haiku (mais leve)'], ['', 'Padrão da conta']];
 const SIZES = { botao: [72, 72], ativo: [124, 72], trabalhando: [232, 72], painel: [372, 500] };
 
@@ -21,7 +22,9 @@ function loadCfg() {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8')); } catch {}
   delete c.speak; // das versões que liam as respostas em voz alta
-  cfg = { enabled: true, model: 'sonnet', sounds: true, ...c };
+  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexModels: [], sounds: true, ...c };
+  if (!Object.hasOwn(ENGINES, cfg.engine)) cfg.engine = 'claude';
+  if (!Array.isArray(cfg.codexModels)) cfg.codexModels = [];
 }
 function saveCfg() {
   fs.mkdirSync(path.dirname(CFG_FILE()), { recursive: true });
@@ -251,12 +254,25 @@ function forgetRecipes() {
   const ev = { type: 'log', kind: 'aviso', text: 'Receitas apagadas.' }; send(ev); announce(ev);
 }
 
+// ---------------------------------------------------------------- qual IA
+function setEngine(engine) {
+  if (!Object.hasOwn(ENGINES, engine)) return;
+  cfg.engine = engine; saveCfg();
+  send({ type: 'engine', engine });
+}
+// os modelos do Codex mudam com a conta: a lista vem dele, a cada sessão, e fica guardada para o menu
+function modelMenu() {
+  const key = cfg.engine === 'codex' ? 'codexModel' : 'model', list = cfg.engine === 'codex' ? [['', 'Padrão do Codex'], ...cfg.codexModels] : MODELS;
+  const items = list.map(([model, label]) => ({ label, type: 'radio', checked: cfg[key] === model, click: () => { cfg[key] = model; saveCfg(); } }));
+  return list.length > 1 ? items : [...items, { type: 'separator' }, { label: 'Os outros aparecem depois da primeira sessão', enabled: false }];
+}
+
 // ---------------------------------------------------------------- sessão
 function startSession() {
   if (session && session.active) return;
   const cues = new Cues();
   session = new Session({
-    env: deps.cleanEnv(), claudeBin: deps.claudeBin(), model: cfg.model,
+    env: deps.cleanEnv(), engine: cfg.engine, bin: deps.findBin(cfg.engine), model: cfg.engine === 'codex' ? cfg.codexModel : cfg.model,
     workDir: path.join(app.getPath('userData'), 'assistente'), // pasta vazia: nada fica liberado só por estar nela
     helperDir: path.join(app.getPath('userData'), 'assistente-bin'),
     voiceDir: path.join(app.getPath('userData'), 'assistente-voz'),
@@ -279,6 +295,7 @@ function startSession() {
     permissions,
     timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
+      if (ev.type === 'models') { cfg.codexModels = ev.list; return saveCfg(); }
       if (ev.type === 'status') {
         if (ev.approval && !open) setOpen(true);
         layout();
@@ -298,8 +315,9 @@ function startSession() {
 }
 
 const actions = {
-  ready: () => ({ open, cfg: { sounds: cfg.sounds }, state: session ? session.state : 'parada' }),
+  ready: () => ({ open, cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada' }),
   start: () => startSession(),
+  engine: (name) => setEngine(name),
   stop: () => session && session.stop(),
   interrupt: () => session && session.interrupt(),
   mic: (on) => session && session.setMic(!!on),
@@ -321,9 +339,8 @@ const actions = {
   },
   dragEnd: () => { if (drag) { drag = null; saveCfg(); } },
   menu: () => Menu.buildFromTemplate([
-    { label: 'Modelo (vale na próxima sessão)', submenu: MODELS.map(([model, label]) => ({
-      label, type: 'radio', checked: cfg.model === model, click: () => { cfg.model = model; saveCfg(); },
-    })) },
+    { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
+    { label: `Modelo do ${ENGINES[cfg.engine]} (vale na próxima sessão)`, submenu: modelMenu() },
     { label: `Permissões liberadas (${permissions.size})…`, click: () => { setOpen(true); send({ type: 'config' }); } },
     { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
     { type: 'separator' },
@@ -332,7 +349,7 @@ const actions = {
 };
 
 // ---------------------------------------------------------------- usado pelo main.js
-// d: { cleanEnv(), claudeBin(), showMain(), hasMain(), closeMain(), isMain(webContents) }
+// d: { cleanEnv(), findBin('claude' ou 'codex'), showMain(), hasMain(), closeMain(), isMain(webContents) }
 function init(d) {
   deps = d;
   loadCfg();

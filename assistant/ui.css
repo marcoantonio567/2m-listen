@@ -76,9 +76,15 @@ body.mic #vu { display: block; }
 #log, #config ul, #approval ul, #approval p, #approval pre { color-scheme: dark; }
 footer { flex: none; padding: 10px; border-top: 1px solid var(--line); }
 #btn-start { width: 100%; padding: 8px; }
+#engine { display: flex; margin-bottom: 8px; }
+#engine button { flex: 1; }
+#engine button:first-child { border-radius: 6px 0 0 6px; }
+#engine button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+#engine button[aria-checked=true] { background: #3a2a20; color: var(--accent); font-weight: 600; }
+#engine button:focus-visible { position: relative; }
 #live { display: none; gap: 8px; flex-wrap: wrap; }
 body:not([data-state=parada]) #live { display: flex; }
-body:not([data-state=parada]) #btn-start { display: none; }
+body:not([data-state=parada]) :is(#btn-start, #engine) { display: none; }
 #live input { flex: 1 1 75%; min-width: 0; width: 0; font: inherit; color: inherit; background: #13161a; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
 #btn-mic.on { border-color: var(--live); background: #1f3529; }
 #btn-int { flex: 1 1 55%; padding: 10px; font-size: 15px; }

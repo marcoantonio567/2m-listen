@@ -14,23 +14,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .stop { background: #d92f2f; border-color: #ff8f8f; color: #fff; font-weight: 700; }
 .stop:hover { background: #c22424; }
 
-#float { position: fixed; right: 6px; bottom: 6px; display: flex; align-items: center; gap: 8px; }
-#orb { width: 60px; height: 60px; border-radius: 50%; font-size: 24px; color: var(--accent); background: var(--panel); border: 3px solid var(--line); touch-action: none; }
-#mini-stop { width: 44px; height: 44px; border-radius: 50%; padding: 0; display: none; }
-body:not([data-state=parada]):not([data-state=trabalhando]) #mini-stop { display: block; }
-#mini-int { display: none; height: 50px; padding: 0 16px; border: 2px solid #fff; border-radius: 25px; font-size: 15.5px; white-space: nowrap; }
-body[data-state=trabalhando] #mini-int { display: block; }
-body[data-state=iniciando] #orb { border-color: var(--muted); }
-body[data-state=pronta] #orb { border-color: var(--live); }
-body[data-state=trabalhando] #orb { border-color: var(--work); animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 50% { border-color: #7d6330; } }
-@media (prefers-reduced-motion: reduce) { #orb { animation: none !important; } }
-body.open #float { display: none; }
-
 #panel { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 body[data-state=pronta] #panel { border-color: var(--live); }
 body[data-state=trabalhando] #panel { border-color: var(--work); }
-#head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); cursor: move; touch-action: none; }
+/* só a confirmação, sem o painel: a janela fica do tamanho do cartão; se não couber, a lista rola */
+body.card #panel { inset: 0 auto auto 0; width: 460px; max-height: 100vh; border: 0; background: none; }
+body.card #panel > :not(#approval) { display: none !important; }
+body.card #approval { margin: 0; padding: 14px; border-radius: 12px; border-width: 2px; background: var(--panel); font-size: 14.5px; }
+body.card.measure #panel { max-height: none; }
+#head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 #head b { flex: 1; font-weight: 600; }
 #head button { padding: 2px 8px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }

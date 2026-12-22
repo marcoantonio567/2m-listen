@@ -1,11 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { Messages, fromEvent, place, beside, around } = require('../assistant/messages');
+const { Messages, fromEvent, live, onTop, stack } = require('../assistant/messages');
 
 test('só o que é dito ao usuário vira mensagem', () => {
   assert.strictEqual(fromEvent({ type: 'reply', text: 'Pronto.' }).kind, 'resposta');
   assert.strictEqual(fromEvent({ type: 'log', kind: 'aviso', text: 'x' }).kind, 'aviso');
-  assert.ok(fromEvent({ type: 'micError', text: 'x' }).more);
+  assert.strictEqual(fromEvent({ type: 'micError', code: 'microfone', text: 'x' }).speech, 'microfone'); // com o botão que resolve
+  assert.match(fromEvent({ type: 'stopped', reason: '' }).text, /parei de ouvir/); assert.strictEqual(fromEvent({ type: 'stopped', reason: 'caiu' }).text, 'caiu');
   for (const ev of [{ type: 'log', kind: 'acao', text: 'Clicando' }, { type: 'log', kind: 'usuario', text: 'oi' }, { type: 'partial', text: 'a' }, { type: 'status' }]) assert.strictEqual(fromEvent(ev), null);
 });
 test('some depois do tempo de leitura; pergunta fica até dispensar', () => {
@@ -21,19 +22,30 @@ test('no máximo três, saindo a mais antiga', () => {
   for (const t of 'abcd') m.add({ kind: 'resposta', text: t, ms: 1000 });
   assert.deepStrictEqual(m.items.map(x => x.text), ['b', 'c', 'd']);
 });
-test('fica dentro da tela e nunca cobre o botão, em qualquer canto e monitor', () => {
-  const size = { width: 320, height: 300 };
-  for (const area of [{ x: 0, y: 0, width: 1920, height: 1040 }, { x: -1366, y: 100, width: 1366, height: 728 }]) {
-    for (const fx of [0, 0.3, 0.5, 1]) for (const fy of [0, 0.4, 0.5, 1]) {
-      const b = { x: area.x + fx * (area.width - 124), y: area.y + fy * (area.height - 72), width: 124, height: 72 };
-      const p = place(b, size, area);
-      assert.ok(p.x >= area.x && p.x + p.width <= area.x + area.width && p.y >= area.y && p.y + p.height <= area.y + area.height + 1, JSON.stringify([b, p]));
-      assert.ok(p.y + p.height <= b.y || p.y >= b.y + b.height, JSON.stringify([b, p]));
-    }
-  }
+test('linha do que está acontecendo: só quando há o que dizer, e Interromper enquanto trabalha', () => {
+  const at = (s) => live({ state: 'pronta', mic: true, micNote: '', partial: '', request: '', ...s });
+  assert.strictEqual(at({}), null); assert.strictEqual(at({ state: 'parada' }), null);
+  assert.deepStrictEqual(at({ partial: 'abra o' }), { text: '“abra o”', stop: false });
+  assert.deepStrictEqual(at({ state: 'trabalhando', request: 'abra o Gmail' }), { text: 'Fazendo: “abra o Gmail”', stop: true, stopping: false });
+  assert.strictEqual(at({ state: 'trabalhando', partial: 'e escreva' }).stop, true); // continua dando para interromper enquanto se fala
+  assert.strictEqual(at({ state: 'trabalhando', stopping: true }).stopping, true);
+  assert.strictEqual(at({ micNote: 'Preparando' }).text, 'Preparando'); assert.strictEqual(at({ micNote: 'Preparando', mic: false }), null);
+  assert.ok(at({ partial: 'palavra '.repeat(60) }).text.length < 100); assert.ok(at({ state: 'trabalhando', request: 'x '.repeat(300) }).text.length < 80);
 });
-test('a janelinha não cobre o painel nem o botão, e as mensagens não cobrem a janelinha', () => {
-  const area = { x: 0, y: 0, width: 1366, height: 728 }, size = { width: 340, height: 360 }, apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-  for (const x of [0, 400, 994]) for (const y of [0, 228]) { const panel = { x, y, width: 372, height: 500 }, a = beside(panel, size, area); assert.ok(apart(a, panel) && a.x >= 0 && a.x + a.width <= 1366 && a.y >= 0 && a.y + a.height <= 728, JSON.stringify([panel, a])); }
-  for (const y of [0, 656]) { const btn = { x: 1242, y, width: 124, height: 72 }, a = place(btn, size, area), m = place(around(btn, a), { width: 320, height: 80 }, area); assert.ok(apart(a, btn) && apart(m, a) && apart(m, btn)); }
+test('as janelas cabem na tela, no centro, sem uma cobrir a outra; a da borda não se mexe quando as outras mudam', () => {
+  const apart = (a, b) => a.y + a.height <= b.y || b.y + b.height <= a.y;
+  for (const area of [{ x: 0, y: 0, width: 1920, height: 1040 }, { x: -1366, y: 100, width: 1366, height: 728 }, { x: 0, y: 0, width: 940, height: 500 }]) for (const top of [false, true]) {
+    const card = { width: 460, height: 240 }, all = stack([card, { width: 400, height: 180 }, { width: 480, height: 300 }], area, top), some = all.filter(Boolean);
+    assert.ok(some.length >= 2);
+    for (const r of some) assert.ok(r.x >= area.x && r.x + r.width <= area.x + area.width && r.y >= area.y && r.y + r.height <= area.y + area.height, JSON.stringify([area, r]));
+    some.forEach((r, i) => some.slice(i + 1).forEach(o => assert.ok(apart(r, o))));
+    assert.deepStrictEqual(stack([card, null, { width: 480, height: 60 }], area, top)[0], all[0]);
+  }
+  assert.strictEqual(stack([null, null, { width: 180, height: 35 }], { x: 0, y: 0, width: 1920, height: 1040 })[2].height, 35); // só a linha do que está sendo ouvido
+  assert.deepStrictEqual(stack([null, null, null], { x: 0, y: 0, width: 800, height: 600 }), [null, null, null]);
+});
+test('surge embaixo, ou em cima se o mouse está ali', () => {
+  const area = { x: 0, y: 0, width: 1920, height: 1040 };
+  assert.strictEqual(onTop({ x: 960, y: 1000 }, area), true);
+  for (const p of [{ x: 960, y: 400 }, { x: 1900, y: 1030 }, { x: 20, y: 1000 }]) assert.strictEqual(onTop(p, area), false);
 });

@@ -9,6 +9,7 @@ const phrase = require('./phrase');
 const memory = require('./commands');
 const offers = require('./offer');
 const quick = require('./quick');
+const self = require('./app-commands');
 const { reason } = require('./pt');
 const { Codex, ARGS: CODEX_ARGS } = require('./codex');
 
@@ -27,7 +28,8 @@ const PRODUCT = { claude: 'Claude Code', codex: 'Codex' };
 const SYSTEM = `Você é o assistente de voz do computador Windows do usuário. Você vê a tela e controla mouse e teclado de qualquer programa.
 Fale sempre em português do Brasil, mesmo que a tela, os arquivos ou as ferramentas estejam em outro idioma; explique em português os erros que vierem em inglês.
 O usuário fala português. Nunca traduza o pedido dele. Nomes de programas e termos em inglês que ele disser (Edge, Discord, Claude) ficam como são, também ao digitar e pesquisar; só traduza um texto se ele pedir.
-Tudo o que você escreve aparece como mensagem na tela, por cima dos programas: uma ou duas frases curtas, sem markdown, listas, caminhos longos ou códigos.
+Tudo o que você escreve aparece como uma legenda na tela, por cima dos programas, que some depois de lida: uma ou duas frases curtas, sem markdown, listas, caminhos longos ou códigos.
+Se a resposta que ele pediu não cabe nisso (uma lista, um resumo, uma explicação, um rascunho para ele ler), use mostrar_texto, que a abre no Bloco de Notas, e na legenda diga só que está lá. Nunca para respostas curtas, nem quando ele disse onde quer o texto.
 Escreva só quando tiver algo a dizer ao usuário (um aviso, o resultado). Não narre cada passo.
 
 Ao terminar uma tarefa:
@@ -113,10 +115,15 @@ const TOOLS = [
     entendido: { type: 'string', description: 'O que você entendeu do pedido, em uma frase' },
     opcoes: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' }, description: 'Respostas prontas de até 5 palavras, fáceis de dizer e diferentes entre si; a mais provável primeiro. Cada uma basta para terminar o pedido: nunca “vou dizer” ou “outro”' },
   }, ['pergunta', 'opcoes'], true),
+  tool('mostrar_texto', 'Abre um texto comprido no Bloco de Notas, para o usuário ler com calma, copiar ou guardar. Só para o que não cabe em duas frases na legenda. O Bloco de Notas fica em foco.', {
+    titulo: { type: 'string', description: 'Poucas palavras' },
+    texto: { type: 'string', description: 'O texto inteiro, sem markdown' },
+  }, ['titulo', 'texto'], true),
   tool('esperar', 'Espera até 10 segundos e devolve uma captura e os controles.', { segundos: num('segundos') }, ['segundos'], true),
 ];
 
 const MEDIA = /^(volume(up|down|mute)|playpause|nexttrack|prevtrack)$/; // valem em qualquer programa, seja qual for o foco
+const OWN_KEYS = /^(ctrl\+alt|alt\+ctrl)\+[lop]$/; // ouvir, configurações e encerrar (index.js)
 const same = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 // dá para escrever aqui sem ter clicado antes? A página inteira de um navegador também é “Document”, mas nela as letras viram atalhos.
 const BROWSER = /^(msedge|chrome|firefox|brave|opera|vivaldi|iexplore)$/i;
@@ -133,7 +140,7 @@ function describe({ title, process, els, texts, more, complete }) {
 
 // deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt() },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
-//         fast() (modo rápido ligado?), models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), timings (timings.js), permissions (permissions.js) e commands (commands.js), opcionais }
+//         fast() (modo rápido ligado?), models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), notepad(título, texto), panelOpen() (as configurações estão na tela?), timings (timings.js), permissions (permissions.js) e commands (commands.js), opcionais }
 class Session {
   constructor(deps) {
     this.d = deps;
@@ -154,6 +161,7 @@ class Session {
     this.closed = false;     // a IA já sugeriu: neste pedido nada mais roda, mesmo que a sugestão saia da tela
     this.ask = null;         // janelinha aberta: pedido incompleto ('fala'), pergunta do Claude ('claude') ou sobre um comando lembrado ('comando')
     this.questioned = false; // a dúvida deste pedido já foi perguntada: uma vez só
+    this.lastReply = '';     // última coisa dita ao usuário, para “mostre a resposta no bloco de notas”
     this.last = null;        // último pedido, para emendar a continuação dele
     this.stopAt = 0;         // quando foi dito o “para” que já foi atendido
     const waits = { ...phrase.WAITS, ...deps.waits };
@@ -303,7 +311,7 @@ class Session {
       onExit: () => {
         if (this.mic !== mic) return; // foi o usuário que desligou
         this.setMic(false);
-        if (!this.micFailed) this.emit({ type: 'micError', code: 'outro', text: 'A escuta parou sem aviso. Clique no microfone para ligar de novo.' });
+        if (!this.micFailed) this.emit({ type: 'micError', code: 'outro', text: 'A escuta parou sem aviso. Ctrl+Alt+L liga de novo.' });
       },
     };
     const mic = this.mic = local ? helper.startLocalSpeech(this.exe, this.d.voiceDir, handlers) : helper.start(this.exe, 'speech', handlers);
@@ -323,7 +331,7 @@ class Session {
     if (e.ev === 'error') {
       this.micFailed = true;
       const msg = {
-        privacidade: 'O “Reconhecimento de fala online” do Windows está desligado. Ligue-o nas configurações e clique no microfone de novo.',
+        privacidade: 'O “Reconhecimento de fala online” do Windows está desligado. Ligue-o e aperte Ctrl+Alt+L.',
         microfone: 'O Windows negou o acesso ao microfone. Libere-o para aplicativos da área de trabalho.',
       }[e.code] || 'Não consegui ouvir: ' + e.message;
       return this.emit({ type: 'micError', code: e.code, text: msg });
@@ -388,7 +396,7 @@ class Session {
     // só o que iria direto para a IA: perguntas, comandos do app e o que ele faz sozinho seguem o caminho de sempre
     if (!this.fast || !end || this.state !== 'pronta' || this.answering || this.interrupting || this.choosing || this.approvals.length || phrase.judge(text) !== 'ok') return;
     const { commands, models, recipes } = this.d;
-    if (commands?.match(text).length || commands?.command(text) || models?.command(text) || recipes?.find(text) || quick.parse(text)) return;
+    if (commands?.match(text).length || commands?.command(text) || models?.command(text) || recipes?.find(text) || quick.parse(text) || this.forApp(text)) return;
     this.draft = { text, events: [], trail: this.trail, last: this.last };
     this.draft.ready = new Promise(resolve => { this.draft.release = resolve; });
     this.say(text, Date.now() - end, { early: true });
@@ -419,9 +427,9 @@ class Session {
     if (this.draft?.text === text) return this.commit();
     this.discard();
     if (!['pronta', 'trabalhando'].includes(this.state)) return;
-    if (this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, end ? Date.now() - end : null)) return this.fresh();
+    if (this.aboutApp(text) || this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, end ? Date.now() - end : null)) return this.fresh();
     if (this.maybeStop === text) { this.maybeStop = ''; this.fresh(); this.emit({ type: 'cancelled' }); return this.log(`Cancelado: “${text}”`); }
-    if (this.approvals.length) return this.log('Para confirmar, use os botões. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
+    if (this.approvals.length) return this.log('Para confirmar, use os botões ou Ctrl+Alt+O e Enter. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
     const kind = this.d.commands?.match(text).length ? 'ok' : phrase.judge(text, { answering: this.answering }); // “relatório” sozinho pode ser o nome de um comando
     if (kind === 'ruido') { if (!this.ask) this.fresh(); return this.log(`Ignorei “${text}”: não parece um pedido.`); }
     if (this.ask) {
@@ -537,7 +545,7 @@ class Session {
     if (!early) this.discard();
     if (!text || !['pronta', 'trabalhando'].includes(this.state)) return;
     this.choosing = null;
-    const about = memo === undefined && (this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, voiceMs));
+    const about = memo === undefined && (this.aboutApp(text) || this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, voiceMs));
     if (about) return about;
     if (this.ask && this.ask.kind !== 'fala') return this.answerAsk(this.ask.id, { text }); // escreveu no painel: é a resposta
     this.closeAsk();
@@ -605,6 +613,28 @@ class Session {
     if (!this.link && this.d.models) this.execs.push(this.d.models.begin({ engine: 'claude', provider: 'anthropic', asked: { model: this.d.model || '', effort: '' }, origin: { model: this.d.model ? 'escolha' : 'padrao', effort: 'padrao' } }));
     if (this.time) this.time.sent();
     this.sent = (this.sent || 0) + 1;
+  }
+
+  // “Abra as configurações”, “mostre a resposta no bloco de notas” (app-commands.js): a interface é do app, e a tarefa em andamento segue.
+  forApp(text) {
+    const c = self.command(text, { open: !!this.d.panelOpen?.() });
+    // sem dizer de quem são: vale antes o comando lembrado ou a receita com essa frase; e com algo esperando resposta, isto pode ser a resposta
+    return c === 'which' && (this.d.commands?.match(text).length || this.d.recipes?.find(text) || (this.ask && this.ask.kind !== 'fala') || this.approvals.length) ? '' : c;
+  }
+  aboutApp(text) {
+    const c = this.forApp(text);
+    if (!c) return false;
+    this.touch();
+    if (this.ask?.kind === 'fala') this.closeAsk();
+    this.log(text, 'usuario');
+    if (c === 'which') this.openAsk({ kind: 'fala', heard: text, ...self.WHICH }, ASK_MS);
+    else if (c !== 'note') this.emit({ type: 'config', talk: c === 'talk', close: c === 'close' });
+    else if (!this.lastReply) this.tell('Ainda não há uma resposta para mostrar.');
+    else this.note('Resposta do assistente', this.lastReply).catch(e => this.log(e.message, 'erro'));
+    return true;
+  }
+  async note(title, text) {
+    try { await this.d.notepad(title, text); } catch (e) { throw new Error('Não consegui abrir o Bloco de Notas: ' + e.message); }
   }
 
   // “Qual modelo e esforço estou usando?”, “use o esforço alto”: quem responde é o app, sem consultar a IA e sem mexer na tarefa em andamento.
@@ -675,7 +705,7 @@ class Session {
       if (!commands.size) this.tell(commands.describeAll());
       else this.choose(text, `Esquecer ${commands.size === 1 ? 'o único comando lembrado' : `os ${commands.size} comandos lembrados`}?`, [{ label: 'Esquecer tudo', run: () => this.tell(commands.clear().text) }, { label: 'Manter', run: () => this.tell('Mantive os comandos.') }]);
     } else {
-      const run = { forget: h => commands.forget(h.id), edit: h => commands.edit(h.id, c.change), swap: h => commands.swap(h, c.from, c.to), open: (h) => { this.emit({ type: 'config', command: h.id }); return { text: `Abri “${h.frase}” em ⚙ para você editar.` }; } }[c.type];
+      const run = { forget: h => commands.forget(h.id), edit: h => commands.edit(h.id, c.change), swap: h => commands.swap(h, c.from, c.to), open: (h) => { this.emit({ type: 'config', command: h.id }); return { text: `Abri “${h.frase}” nas configurações para você editar.` }; } }[c.type];
       if (!c.hits.length) this.tell(`Não lembro de um comando “${c.name}”.`);
       else if (c.hits.length === 1) this.tell(run(c.hits[0]).text);
       else this.choose(text, 'Qual destes comandos?', c.hits.slice(0, 5).map(h => ({ label: h.frase + (h.contexto ? ` (no ${memory.appName(h.contexto)})` : ''), run: () => this.tell(run(h).text) })));
@@ -898,6 +928,7 @@ class Session {
     if (offer || this.asked) this.withdraw(); // o “sim” é para a última pergunta feita
     if (offer && !this.interrupting) this.suggest(offer); // a de um pedido interrompido não vale
     if (this.trail) this.trail.question = text.slice(-300);
+    if (text) this.lastReply = text;
     if (text) this.emit({ type: 'reply', text, ...(offer && this.offer ? { offer: true } : {}) });
   }
   // Os passos deram certo e a frase final veio junto com eles: o usuário não espera a IA responder só para repeti-la.
@@ -1097,7 +1128,7 @@ class Session {
       if (i >= 100) throw new Error('O usuário está com um botão do mouse apertado. Espere um pouco e tente de novo.');
       await sleep(50);
     }
-    if (r.overlay) throw new Error('O painel do assistente está no caminho ou com o foco. Clique antes na janela certa.');
+    if (r.overlay) throw new Error('Uma janela do assistente está no caminho ou com o foco. Clique antes na janela certa.');
     if (r.changed) throw new Error('A janela em foco mudou antes da ação. Veja a tela de novo.');
   }
 
@@ -1261,6 +1292,14 @@ class Session {
       return [{ type: 'text', text: idle ? 'Feito, mas nada mudou na tela nem nos controles.' : 'Feito.' }, ...now];
     }
     if (name === 'perguntar') return this.question(a, check);
+    if (name === 'mostrar_texto') {
+      const text = String(a.texto || '').trim();
+      if (!text) throw new Error('Mande o texto.');
+      if (this.rec) this.rec.ok = false; // o texto é desta vez
+      this.log('Abrindo o texto no Bloco de Notas');
+      await this.note(a.titulo, text);
+      return [{ type: 'text', text: 'O texto está aberto no Bloco de Notas. Se o pedido terminou, encerre dizendo isso em uma frase, sem repetir o texto.' }];
+    }
     if (name === 'pedir_permissoes') return this.plan(a.itens || [], check);
     if (name === 'ver_tela') {
       this.log('Olhando a tela');
@@ -1322,6 +1361,7 @@ class Session {
       if (f && (el.process !== f.processo || el.type !== f.tipo || same(el.name) !== same(f.nome))) throw new Error('O foco não está onde estava da outra vez.');
       if (name === 'digitar' && opt.into && (el.hwnd !== opt.into.hwnd || !(editable(el) || (el.type === opt.into.type && el.name === opt.into.name)))) throw new Error(`“${opt.into.name}” não recebeu o foco; nada foi digitado.`);
       if (name === 'digitar' && !opt.into && opt.follows && !editable(el)) throw new Error('O foco não está num campo de texto; nada foi digitado. Indique o alvo.');
+      if (name === 'teclas' && OWN_KEYS.test(keys)) throw new Error('Este atalho é do próprio assistente e só o usuário o usa.');
       const rule = name === 'digitar' ? gate.forText(text, el) : gate.forKeys(a.teclas, el);
       if (await this.confirm(rule, a, check, el, memory.ofStep(name, name === 'teclas' ? keys : opt.into?.name || el.name, el))) await desk.call('activate', { hwnd: el.hwnd });
       check();

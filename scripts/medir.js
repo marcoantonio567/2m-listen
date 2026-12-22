@@ -25,7 +25,7 @@ const PAGES = {
   google: (url) => ({ process: 'msedge', title: 'Pesquisa Google - Edge', url, texts: ['Previsão do tempo em Palmas: 31 °C, sol com nuvens'], els: [el('Voltar', 'Button'), el('Barra de endereços e de pesquisa', 'Edit', { value: url }), el('Pesquisar', 'ComboBox', { value: '' }), el('Pesquisa Google', 'Button')] }),
 };
 function desktop() {
-  const st = { hwnd: 10, keys: [], clicked: [], asks: [], confirmed: 0, sent: 0, moved: false, page: null, focus: null };
+  const st = { hwnd: 10, keys: [], clicked: [], asks: [], notes: [], confirmed: 0, sent: 0, moved: false, page: null, focus: null };
   const go = (page) => { st.hwnd++; st.page = page; st.focus = page.els.find(e => /Document|Edit|ComboBox/.test(e.type) && !/Barra/.test(e.name)) || null; st.moved = true; page.els.forEach((e, i) => Object.assign(e, { x: 100, y: 40 * (i + 1), w: 80, h: 20 })); };
   go(PAGES.form());
   const at = (e) => ({ hwnd: st.hwnd, process: st.page.process, title: st.page.title, name: e?.name || '', type: e?.type || 'Pane', help: '' });
@@ -77,6 +77,7 @@ const TASKS = {
   i: ['Abra o cadastro do João', (st) => once(st) && st.clicked.length === 1 && /^João/.test(st.clicked[0])],
   j: ['Preencha a cidade no cadastro', (st) => once(st) && !!value(st, 'Cidade')],
   k: ['Abra o cadastro da Maria', (st) => st.clicked.join() === 'Maria Lima'],
+  l: ['Me dê uma lista de quinze ideias de nomes para uma fazenda', (st, said) => st.notes.length === 1 && st.notes[0].split('\n').length >= 15 && said.length < 250],
 };
 const DOUBT = 'ij', once = (st) => st.asks.length === 1 && [2, 3].includes(st.asks[0].options.length);
 
@@ -89,7 +90,7 @@ async function main() {
   const session = new Session({
     env, engine, bin, workDir, models, model: engine === 'claude' ? arg('modelo', 'sonnet') : '', fast: () => fast, helperDir: workDir,
     overlay: { hwnd: () => 1, passThrough() {}, owns: () => false, userAt: () => '' }, cursor: { move: async () => {}, drag() {}, effect() {} },
-    resolve: (t) => world.resolve(t), timings: { begin: (i) => new Request(i), save: (r, fim) => { last = r.end(fim); } },
+    notepad: async (title, text) => { world.st.notes.push(text); }, resolve: (t) => world.resolve(t), timings: { begin: (i) => new Request(i), save: (r, fim) => { last = r.end(fim); } },
     emit: (ev) => {
       if (ev.type === 'reply') said += ev.text + '\n';
       if (ev.type === 'log' && (ev.kind === 'erro' || has('ver'))) console.error('   ', ev.text);
@@ -121,6 +122,7 @@ async function main() {
     session.say(text);
     await Promise.race([end, sleep(30000)]); wake = null;
     const ms = Math.round(performance.now() - t0);
+    if (world.st.notes.length) said += `[Bloco de Notas: ${world.st.notes.map(t => t.split('\n').length + ' linhas')}]${k === 'l' ? '' : ' FORA DE HORA'}\n`;
     rows.push({ k, text, ms, ok: !!ok(world.st, said), idas: last?.idas ?? null, modelo: last ? last.modelo_inicio + last.modelo_resposta : null, confirmou: world.st.confirmed, disse: said.trim() });
     if (!session.active) break;
     await sleep(+arg('pausa', 1500)); // quem usa também não emenda um pedido no outro

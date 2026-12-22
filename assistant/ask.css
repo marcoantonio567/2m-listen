@@ -3,10 +3,10 @@
 html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; }
 /* a janela fica do tamanho do cartão; se não couber na tela, o cartão rola */
 #card {
-  position: absolute; top: 0; left: 0; width: 340px; max-height: 100vh; overflow-y: auto; color-scheme: dark;
+  position: absolute; top: 0; left: 0; width: 400px; max-height: 100vh; overflow-y: auto; color-scheme: dark;
   display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 12px;
   color: #eef0f3; background: #181b20; border: 1px solid #e0895a; border-radius: 12px;
-  font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font: 14.5px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
 }
 #card > * { flex: none; }
 #heard { margin: 0; padding: 6px 10px; background: #1e2228; border-radius: 8px; overflow-wrap: anywhere; }

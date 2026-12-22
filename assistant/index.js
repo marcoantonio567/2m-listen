@@ -1,17 +1,20 @@
-// Assistente do computador: botão flutuante por cima de qualquer programa.
-// Aqui ficam a janela e a ligação com o app; a conversa e as ações ficam em session.js.
+// Assistente do computador: nada fica fixo na tela. O que ele diz aparece numa legenda temporária por cima dos programas; perguntas e
+// confirmações, só enquanto esperam resposta; a conversa e as configurações, pelo ícone perto do relógio, por atalho ou por voz.
+// Aqui ficam as janelas e a ligação com o app; a conversa e as ações ficam em session.js.
 const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Session } = require('./session');
-const { Messages, fromEvent, place, beside, around } = require('./messages');
-const { createCursor } = require('./cursor');
+const { Messages, fromEvent, live, onTop, stack } = require('./messages');
+const { createCursor, protect } = require('./cursor');
+const { createTray } = require('./tray');
 const { Cues } = require('./cues');
 const { Recipes } = require('./recipes');
 const { Commands } = require('./commands');
 const { Timings } = require('./timings');
 const { Permissions } = require('./permissions');
 const { Models } = require('./models');
+const { Notes } = require('./notes');
 const { Runs } = require('./runs');
 const { Updater } = require('./update');
 const { fetchModels } = require('./codex');
@@ -19,17 +22,20 @@ const { exact } = require('./quick');
 const { execFile, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const STOP_KEY = 'Control+Alt+P';
+// L de Listen, O de opções, P de parar. No teclado brasileiro, Ctrl+Alt é o AltGr: estas três letras não escrevem nada com ele
+const LISTEN_KEY = 'Control+Alt+L', PANEL_KEY = 'Control+Alt+O', STOP_KEY = 'Control+Alt+P';
 const ENGINES = { claude: 'Claude', codex: 'Codex' };
 const MODELS = [['sonnet', 'Sonnet (mais rápido)'], ['opus', 'Opus (mais capaz)'], ['haiku', 'Haiku (mais leve)'], ['', 'Padrão da conta']];
-const SIZES = { botao: [72, 72], ativo: [124, 72], trabalhando: [232, 72], painel: [372, 500] };
+const PANEL = { width: 420, height: 600 };
 
-let deps = null, overlay = null, session = null, cfg = null, open = false, drag = null, passing = false;
+let deps = null, overlay = null, session = null, cfg = null, open = false, passing = false, tray = null, notes = null;
+let status = { state: 'parada' }; // o último estado que a sessão informou
 const CFG_FILE = () => path.join(app.getPath('userData'), 'assistente.json');
 function loadCfg() {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8')); } catch {}
   delete c.speak; // das versões que liam as respostas em voz alta
+  delete c.x; delete c.y; // do botão flutuante, que não existe mais
   cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, fast: true, sounds: true, ...c };
   if (!Object.hasOwn(ENGINES, cfg.engine)) cfg.engine = 'claude';
   delete cfg.codexModels; // lista antiga, sem os esforços: codexCatalog no lugar
@@ -39,43 +45,113 @@ function saveCfg() {
   fs.writeFileSync(CFG_FILE(), JSON.stringify(cfg, null, 2), 'utf8');
 }
 const send = (ev) => { if (overlay && !overlay.isDestroyed()) overlay.webContents.send('assistant:event', ev); };
+const active = () => !!(session && session.active);
+const shown = (w) => !!w && !w.isDestroyed() && w.isVisible();
 
-// ---------------------------------------------------------------- janela
-// cfg.x / cfg.y guardam o canto inferior direito: é ele que fica parado quando o painel abre e fecha
-function layout() {
-  if (!overlay || overlay.isDestroyed()) return;
-  const [w, h] = open ? SIZES.painel : SIZES[session && session.state] || (session && session.active ? SIZES.ativo : SIZES.botao);
-  const area = (cfg.x != null ? screen.getDisplayNearestPoint({ x: cfg.x - 20, y: cfg.y - 20 }) : screen.getPrimaryDisplay()).workArea;
-  const right = cfg.x ?? area.x + area.width - 16, bottom = cfg.y ?? area.y + area.height - 16;
-  overlay.setBounds({
-    x: Math.round(Math.max(area.x, Math.min(right - w, area.x + area.width - w))),
-    y: Math.round(Math.max(area.y, Math.min(bottom - h, area.y + area.height - h))),
-    width: w, height: h,
+// ---------------------------------------------------------------- janelas
+// Todas ficam por cima dos programas, sem tirar o foco deles, e fora das capturas: a IA vê o que está atrás.
+function popup(title, size = { width: 320, height: 60 }) {
+  const w = new BrowserWindow({
+    ...size, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false, focusable: false, title,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });
-  placeAsk(); placeMessages();
+  w.setAlwaysOnTop(true, 'screen-saver');
+  w.setContentProtection(true);
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', e => e.preventDefault());
+  return w;
 }
-function setOpen(v) { open = v; if (open) messages.clear(); layout(); send({ type: 'open', open }); showUpdate(); }
-function setFocusable(v) {
-  if (!overlay || overlay.isDestroyed()) return;
-  overlay.setFocusable(v);
-  overlay.setSkipTaskbar(true);
-  if (v) overlay.focus();
+function put(w, bounds) {
+  w.setBounds(bounds);
+  if (w.isVisible()) return;
+  w.showInactive();
+  protect(w);
+  w.setIgnoreMouseEvents(passing); // nesta ordem: ignorar o mouse antes de mostrar a faria sair nas capturas
+}
+function hide(w) { if (shown(w)) w.hide(); }
+function setFocusable(v, w = overlay) {
+  if (!w || w.isDestroyed()) return;
+  w.setFocusable(v);
+  w.setSkipTaskbar(true);
+  if (v) w.focus();
 }
 
-// A confirmação ativada para responder pelo teclado: o painel fica com o foco só até a resposta, e a janela em uso o recebe de volta antes de a tarefa seguir.
-let inUse = 0;
+// A janela principal (overlay) mostra o painel, quando aberto, ou só o cartão da confirmação que espera resposta. É a única por onde se
+// confirma: o helper.cs recusa os cliques e as teclas da própria IA nela.
+let cardSize = null; // tamanho do cartão, medido pela página
+const card = () => !open && !!status.approval;
+
+// Onde tudo aparece: no monitor em que o mouse está quando a primeira janela surge. Fica lá até todas saírem.
+let spot = null;
+function area() {
+  if (!spot || ![overlay, msgWin, askWin].some(shown)) {
+    const p = screen.getCursorScreenPoint(), d = screen.getDisplayNearestPoint(p);
+    spot = { id: d.id, top: onTop(p, d.workArea) };
+  }
+  return (screen.getAllDisplays().find(d => d.id === spot.id) || screen.getPrimaryDisplay()).workArea;
+}
+function arrange() {
+  if (!overlay || overlay.isDestroyed()) return;
+  let a = area();
+  if (open) {
+    const width = Math.min(PANEL.width, a.width - 16), height = Math.min(PANEL.height, a.height - 16);
+    put(overlay, { x: a.x + a.width - width - 8, y: a.y + a.height - height - 8, width, height }); // junto do relógio, de onde ele é aberto
+    a = { ...a, width: a.width - width - 16 };
+  } else if (!card()) { cardSize = null; hide(overlay); }
+  // a confirmação e a pergunta encostam na borda: não saem do lugar, debaixo do mouse, quando a legenda muda
+  const [c, q, m] = stack([
+    card() && cardSize && { width: cardSize.width, height: Math.min(cardSize.height, Math.round(a.height * .7)) },
+    ask && askWin && askSize, (messages.items.length || line) && msgWin && msgSize,
+  ], a, spot.top);
+  if (c) put(overlay, c);
+  if (q) put(askWin, q); else hide(askWin);
+  if (msgSize && messages.items.length > 1 && (!m || m.height < msgSize.height)) return messages.dropOldest(); // a página mede de novo
+  if (m) put(msgWin, m); else hide(msgWin);
+}
+
+// ---------------------------------------------------------------- painel: conversa e configurações
+let closedAt = 0, menuOpen = false;
+// focus: o usuário foi até ele (ícone ou atalho). Aberto por voz, não tira o foco do programa em uso.
+function setOpen(v, { focus = false, talk = false, at = '', command = '' } = {}) {
+  if (!v && !open) return;
+  open = v;
+  if (!v) { closedAt = Date.now(); setFocusable(false); }
+  send({ type: 'open', open, card: card() });
+  if (v) send({ type: 'config', on: !talk, at, command, focus });
+  arrange();
+  if (v) { overlay.moveTop(); if (focus) setFocusable(true); }
+}
+// o ícone e o atalho: levam ao que espera resposta; sem nada esperando, abrem e fecham as configurações
+async function goTo() {
+  if (!overlay || overlay.isDestroyed()) return setEnabled(true);
+  if (status.approval) { await focusApproval(); return send({ type: 'focusApproval' }); }
+  if (ask && askWin) { setFocusable(true, askWin); return askWin.webContents.send('assistant:event', { focus: true }); }
+  if (open && overlay.isFocused()) return setOpen(false);
+  setOpen(true, { focus: true });
+}
+// Ctrl+Alt+L: começa a ouvir; com a sessão ativa, liga e desliga o microfone
+function listen() {
+  if (!active()) return startSession();
+  const on = !session.mic;
+  session.setMic(on);
+  if (!on) messages.add({ kind: 'aviso', text: 'Microfone desligado. Ctrl+Alt+L liga de novo.', ms: 5000 });
+}
+
+// A confirmação ativada para responder pelo teclado: fica com o foco só até a resposta, e a janela em uso o recebe de volta antes de a tarefa seguir.
+let inUse = null; // promessa com a janela que estava em uso
 const desk = (op, args) => Promise.race([Promise.resolve().then(() => session.desk.call(op, args)), new Promise(r => setTimeout(r, 700))]).catch(() => null);
 async function focusApproval() {
-  inUse = (await desk('front', { avoid: handle(overlay) }))?.hwnd || 0;
-  setFocusable(true);
+  setFocusable(true); // já: o Windows só deixa tomar o foco logo depois da tecla ou do clique
+  inUse = desk('front', { avoid: handle(overlay) }); // sem contar as nossas, a da frente é a que estava em uso
 }
 async function giveBack() {
-  const hwnd = inUse;
-  inUse = 0; setFocusable(false);
+  const hwnd = (await inUse)?.hwnd;
+  inUse = null; setFocusable(false);
   if (hwnd) await desk('activate', { hwnd });
 }
 
-// Sem o processo que a desenha, a janela continua lá, mas transparente. Recarregar traz o botão de volta.
+// Sem o processo que a desenha, a janela fica transparente e os toques param. Recarregar resolve.
 // Depois de 3 quedas em um minuto, para de tentar: abrir o app pelo atalho tenta de novo (reveal).
 let falls = [];
 function recover() {
@@ -86,74 +162,50 @@ function recover() {
 }
 // o app foi aberto de novo com uma cópia já em uso: mostra o painel dela
 function reveal() {
-  if (!overlay || overlay.isDestroyed()) return setEnabled(true);
+  if (!overlay || overlay.isDestroyed()) setEnabled(true);
   if (overlay.webContents.isCrashed()) { falls = []; overlay.webContents.reload(); }
-  setOpen(true);
-  overlay.showInactive(); overlay.moveTop();
+  setOpen(true, { focus: true });
 }
 
 function createOverlay() {
   if (overlay && !overlay.isDestroyed()) return;
-  overlay = new BrowserWindow({
-    width: 72, height: 72, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
-    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false,
-    focusable: false, // clicar no painel não tira o foco do programa em uso
-    title: '2M Listen',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
-  });
-  overlay.setAlwaysOnTop(true, 'screen-saver');
-  overlay.setContentProtection(true); // fora das capturas: a IA vê o que está atrás do painel
-  overlay.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  overlay.webContents.on('will-navigate', e => e.preventDefault());
-  overlay.webContents.on('render-process-gone', () => { if (session) session.stop('A interface do assistente parou.'); recover(); });
-  overlay.on('blur', () => setFocusable(false));
+  overlay = popup('2M Listen', PANEL);
+  overlay.webContents.on('render-process-gone', () => { if (session) session.stop('A interface do assistente parou.'); setOpen(false); recover(); });
+  overlay.on('blur', () => { setFocusable(false); if (open && !menuOpen) setOpen(false); }); // clicou fora: fecha, como os painéis do próprio Windows
   overlay.on('closed', () => { if (session) session.stop(); overlay = null; });
   overlay.loadFile(path.join(__dirname, 'index.html'));
-  overlay.once('ready-to-show', () => { layout(); overlay.showInactive(); });
+  // da primeira vez, a apresentação; depois, só um lembrete que some
+  overlay.once('ready-to-show', () => {
+    if (!cfg.seen) { cfg.seen = true; saveCfg(); return setOpen(true, { focus: true, talk: true }); }
+    messages.add({ kind: 'aviso', text: 'O 2M Listen está perto do relógio. Ctrl+Alt+L começa a ouvir; Ctrl+Alt+O abre as configurações.', ms: 9000 });
+  });
 }
 
-// ---------------------------------------------------------------- mensagens na tela (com o painel recolhido)
-// Janela à parte, do tamanho exato das mensagens: o que está em volta continua clicável.
+// ---------------------------------------------------------------- legenda
+// Janela à parte, do tamanho exato do texto: o que está em volta continua clicável.
 let msgWin = null, msgSize = null, msgTimer = null, msgHover = false;
+let line = null, lineTimer = null, partial = '', request = ''; // a linha do que está sendo ouvido ou feito agora
 const TICK = 250;
-const messages = new Messages(() => {
-  if (!messages.items.length) {
-    clearInterval(msgTimer); msgTimer = null; msgHover = false; msgSize = null;
-    if (msgWin) msgWin.hide();
-  } else {
-    if (!msgWin) createMessages();
-    if (!msgTimer) msgTimer = setInterval(tickMessages, TICK);
-  }
+const messages = new Messages(syncMessages);
+function syncMessages() {
+  if (!messages.items.length) { clearInterval(msgTimer); msgTimer = null; msgHover = false; }
+  else if (!msgTimer) msgTimer = setInterval(tickMessages, TICK);
+  if (messages.items.length || line) { if (!msgWin) createMessages(); } else { msgSize = null; arrange(); }
   sendMessages();
-});
-const sendMessages = () => { if (msgWin) msgWin.webContents.send('assistant:event', { items: messages.items.map(({ id, kind, text, more, update }) => ({ id, kind, text, more, update })) }); };
-// janelinha por cima dos programas, que só recebe o foco se for preciso escrever nela
-function popup(title) {
-  const w = new BrowserWindow({
-    width: 320, height: 60, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
-    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false, focusable: false, title,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
-  });
-  w.setAlwaysOnTop(true, 'screen-saver');
-  w.setContentProtection(true); // fora das capturas, como o painel
-  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  w.webContents.on('will-navigate', e => e.preventDefault());
-  return w;
+}
+const sendMessages = () => { if (msgWin) msgWin.webContents.send('assistant:event', { items: messages.items.map(({ id, kind, text, update, speech, offer }) => ({ id, kind, text, update, speech, offer })), line }); };
+function setLine() {
+  const next = live({ ...status, partial, request });
+  clearTimeout(lineTimer);
+  if (JSON.stringify(next) === JSON.stringify(line)) return;
+  const show = () => { line = next; syncMessages(); };
+  if (next?.stop && !line) lineTimer = setTimeout(show, 350); else show(); // o que termina num instante (o volume) não pisca na tela
 }
 function createMessages() {
   const w = msgWin = popup('Mensagem do assistente');
-  w.webContents.on('render-process-gone', closeMessages);
-  w.on('closed', () => { if (msgWin === w) msgWin = null; });
+  w.webContents.on('render-process-gone', () => { if (msgWin === w) msgWin = msgSize = null; w.destroy(); });
+  w.on('closed', () => { if (msgWin === w) msgWin = msgSize = null; });
   w.loadFile(path.join(__dirname, 'messages.html'));
-}
-function closeMessages() { const w = msgWin; messages.clear(); msgWin = null; if (w && !w.isDestroyed()) w.destroy(); }
-function placeMessages() {
-  if (!msgWin || !msgSize || !overlay || overlay.isDestroyed()) return;
-  const btn = ask && askWin && askWin.isVisible() ? around(overlay.getBounds(), askWin.getBounds()) : overlay.getBounds();
-  const { maxH, ...b } = place(btn, msgSize, screen.getDisplayMatching(btn).workArea);
-  if (msgSize.height > maxH && messages.items.length > 1) return messages.dropOldest(); // a página mede de novo
-  msgWin.setBounds(b);
-  if (!msgWin.isVisible()) { msgWin.showInactive(); msgWin.setIgnoreMouseEvents(passing); } // nesta ordem: ignorar o mouse antes de mostrar a faria sair nas capturas
 }
 function tickMessages() {
   if (msgHover && msgWin) {
@@ -164,19 +216,29 @@ function tickMessages() {
   messages.tick(TICK);
 }
 function announce(ev) {
-  if (ev.type === 'stopped') { closeMessages(); return showUpdate(); }
   if (ev.type === 'offerOver') return messages.keep(m => !m.offer); // o que está na tela é o que o “sim” aceita
   if (ev.type === 'log' && ev.kind === 'usuario') return messages.clear(); // pedido novo: o que foi dito antes já passou
-  const m = !open && fromEvent(ev);
+  if (ev.type === 'stopped') messages.clear();
+  const m = fromEvent(ev);
   if (m) messages.add(m);
+  if (ev.type === 'stopped') showUpdate();
 }
-// a janela das mensagens só pode isto; confirmações continuam exclusivas do painel
+const openNote = (title, text) => notes.show(title, text);
+// a legenda só pode isto; confirmações são só na janela principal
 const messageActions = {
   ready: () => sendMessages(),
-  size: (w, h) => { if (messages.items.length && w > 0 && h > 0) { msgSize = { width: Math.ceil(w), height: Math.ceil(h) }; placeMessages(); } },
+  size: (w, h) => { if (w > 0 && h > 0) { msgSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
   hover: () => { msgHover = true; },
-  dismiss: (id) => { const m = messages.items.find(x => x.id === id); if (session && m?.offer) session.decline(); if (m?.update) snoozed = Date.now() + SNOOZE; messages.dismiss(id); },
-  open: () => setOpen(true),
+  dismiss: (id) => { const m = messages.items.find(x => x.id === id); if (session && m?.offer) session.decline(); messages.dismiss(id); },
+  accept: (id) => { if (session?.offer?.open && messages.items.some(m => m.id === id && m.offer)) session.say('sim'); },
+  interrupt: () => session && session.interrupt(),
+  note: async (id) => {
+    const m = messages.items.find(x => x.id === id);
+    if (!m) return;
+    messages.dismiss(id);
+    try { await openNote('Resposta do assistente', m.text); } catch (e) { messages.add({ kind: 'erro', text: 'Não consegui abrir o Bloco de Notas: ' + e.message, ms: 8000 }); }
+  },
+  speechSettings: (id) => { const m = messages.items.find(x => x.id === id); if (m?.speech) { actions.speechSettings(m.speech); messages.dismiss(id); } },
   update: () => applyUpdate(),
 };
 
@@ -189,13 +251,14 @@ function onUpdate() {
   messages.keep(m => !m.update || m.update === updater.next); // saiu outra ainda mais nova
   showUpdate();
 }
-// Com o painel aberto, o aviso está nele. Durante a sessão, espera: atualizar a encerraria.
+// O aviso passa pela tela e volta em 4 horas; no painel e no menu do ícone ele continua. Durante a sessão, espera: atualizar a encerraria.
 function showUpdate() {
-  if (!updater?.next || updating || open || !visible() || (session && session.active) || Date.now() < snoozed || messages.items.some(m => m.update)) return;
-  messages.add({ kind: 'aviso', text: `O 2M Listen precisa ser atualizado: a versão ${updater.next} está disponível (você usa a ${updater.running}).`, ms: 0, update: updater.next });
+  if (!updater?.next || updating || open || !visible() || active() || Date.now() < snoozed || messages.items.some(m => m.update)) return;
+  snoozed = Date.now() + SNOOZE;
+  messages.add({ kind: 'aviso', text: `O 2M Listen precisa ser atualizado: a versão ${updater.next} está disponível (você usa a ${updater.running}).`, ms: 30000, update: updater.next });
 }
 async function applyUpdate() {
-  if (updating || !updater.next || (session && session.active)) return;
+  if (updating || !updater.next || active()) return;
   updating = true; send({ type: 'update', ...updateView() });
   messages.keep(m => !m.update);
   const r = await updater.apply();
@@ -220,38 +283,27 @@ let askWin = null, ask = null, askSize = null;
 const sendAsk = () => { if (askWin) askWin.webContents.send('assistant:event', { ask }); };
 function showAsk(a) {
   ask = a;
-  if (!a) { hideAsk(); return placeMessages(); }
+  if (!a) { askSize = null; sendAsk(); hide(askWin); setFocusable(false, askWin); return arrange(); } // escondida antes de o pedido seguir: o foco volta para o programa em uso, que é o que o assistente vai ler
   if (askWin) return sendAsk();
   const w = askWin = popup('O que você quis dizer?');
   // sem a janelinha não há como responder a ela: vale como cancelar
   w.webContents.on('render-process-gone', () => { const id = ask && ask.id; closeAsk(); if (session && id) session.answerAsk(id, null); });
-  w.on('blur', () => { if (askWin === w) { w.setFocusable(false); w.setSkipTaskbar(true); } });
+  w.on('blur', () => { if (askWin === w) setFocusable(false, w); });
   w.on('closed', () => { if (askWin === w) askWin = null; });
   w.loadFile(path.join(__dirname, 'ask.html'));
 }
-// escondida antes de o pedido seguir: o foco volta para o programa em uso, que é o que o assistente vai ler
-function hideAsk() { askSize = null; if (askWin) { sendAsk(); askWin.hide(); askWin.setFocusable(false); } }
 function closeAsk() { const w = askWin; ask = askSize = askWin = null; if (w && !w.isDestroyed()) w.destroy(); }
-function placeAsk() {
-  if (!ask || !askWin || !askSize || !overlay || overlay.isDestroyed()) return;
-  const btn = overlay.getBounds(), area = screen.getDisplayMatching(btn).workArea;
-  const { x, y, width, height } = (open ? beside : place)(btn, askSize, area);
-  askWin.setBounds({ x, y, width, height });
-  if (!askWin.isVisible()) { askWin.showInactive(); askWin.setIgnoreMouseEvents(passing); }
-}
-// responde só à pergunta que está na tela; permissões continuam exclusivas do painel
+// responde só à pergunta que está na tela; permissões são só na janela principal
 const askActions = {
   ready: () => sendAsk(),
-  size: (w, h) => { if (ask && w > 0 && h > 0) { askSize = { width: Math.ceil(w), height: Math.ceil(h) }; placeAsk(); placeMessages(); } },
-  focus: () => { if (askWin) { askWin.setFocusable(true); askWin.setSkipTaskbar(true); askWin.focus(); } },
+  size: (w, h) => { if (ask && w > 0 && h > 0) { askSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
+  focus: () => setFocusable(true, askWin),
   typing: (id) => session && session.touchAsk(id),
   answer: (id, c) => session && session.answerAsk(id, c && { option: Number.isInteger(c.option) ? c.option : -1, text: typeof c.text === 'string' ? c.text : '' }),
 };
 
 // ---------------------------------------------------------------- cursor do assistente
-const cursor = createCursor({
-  home: () => { const b = overlay.getBounds(); return { x: b.x + b.width - 36, y: b.y + b.height - 36 }; },
-});
+const cursor = createCursor({ home: () => screen.getCursorScreenPoint() });
 const handle = (w) => (w && !w.isDestroyed() ? Number(w.getNativeWindowHandle().readBigUInt64LE()) : 0);
 // alguma janela do assistente está por cima de um destes pontos (em pixels reais)?
 const covers = (points) => onWindows(points.map(p => screen.screenToDipPoint({ x: Math.round(p.x), y: Math.round(p.y) })));
@@ -261,9 +313,14 @@ const onWindows = (points) => [overlay, msgWin, askWin].some((w) => {
   return points.some(p => p.x >= b.x - 2 && p.x <= b.x + b.width + 2 && p.y >= b.y - 2 && p.y <= b.y + b.height + 2);
 });
 
+const keyName = (key) => key.replace('Control', 'Ctrl');
 function setEnabled(on) {
-  if (on) createOverlay();
-  else { if (session) session.stop(); if (overlay && !overlay.isDestroyed()) overlay.destroy(); overlay = null; open = false; cursor.dispose(); }
+  if (!on) return dispose();
+  createOverlay();
+  tray = tray || createTray({ onClick: () => { if (Date.now() - closedAt > 300) goTo(); }, menu: buildMenu }); // o clique no ícone já fechou o painel, por tirar o foco dele
+  // registrado: outro programa pode já usar o atalho
+  const taken = [[LISTEN_KEY, listen], [PANEL_KEY, goTo]].filter(([key, run]) => !globalShortcut.isRegistered(key) && !globalShortcut.register(key, () => run())).map(([key]) => keyName(key));
+  if (taken.length) messages.add({ kind: 'aviso', text: `${taken.join(' e ')}: já em uso por outro programa. Use o ícone do 2M Listen, perto do relógio.`, ms: 12000 });
 }
 
 // ---------------------------------------------------------------- o que a ferramenta "abrir" aceita
@@ -329,8 +386,8 @@ function setEngine(engine) {
   cfg.engine = engine; saveCfg();
   send({ type: 'engine', engine }); send({ type: 'models' });
 }
-const showConfig = () => { setOpen(true); send({ type: 'config' }); };
-const showCommands = () => { setOpen(true); send({ type: 'config', at: 'cmd-title' }); };
+const showConfig = () => setOpen(true, { focus: true });
+const showAt = (at) => () => setOpen(true, { focus: true, at });
 // no Codex a escolha é de modelo e esforço, e vale já no próximo pedido (models.js)
 function modelMenu() {
   if (cfg.engine !== 'codex') return [{ label: 'Modelo do Claude (vale na próxima sessão)', submenu: MODELS.map(([model, label]) => ({ label, type: 'radio', checked: cfg.model === model, click: () => { cfg.model = model; saveCfg(); send({ type: 'models' }); } })) }];
@@ -355,7 +412,8 @@ function refreshModels() {
 
 // ---------------------------------------------------------------- sessão
 function startSession() {
-  if (session && session.active) return;
+  if (active()) return;
+  setOpen(false); partial = request = '';
   const cues = new Cues();
   loadApps();
   models.claude = cfg.engine === 'claude' ? cfg.model : null;
@@ -368,16 +426,18 @@ function startSession() {
       hwnd: () => handle(overlay),
       // só quando o ponto está mesmo atrás delas: fora disso, o clique do usuário em Interromper tem de funcionar sempre
       passThrough: (want, points = []) => {
-        if (!want && overlay && !overlay.isDestroyed()) overlay.moveTop(); // clicar numa janela “sempre visível” a põe por cima do botão Interromper
+        if (!want) for (const w of [msgWin, askWin, overlay]) if (shown(w)) w.moveTop(); // clicar numa janela “sempre visível” a põe por cima do botão Interromper
         const on = want && covers(points);
-        if (passing === on || !overlay || overlay.isDestroyed()) return;
+        if (passing === on) return;
         passing = on;
-        for (const w of [overlay, msgWin, askWin]) if (w && (w === overlay || w.isVisible())) w.setIgnoreMouseEvents(on);
+        for (const w of [overlay, msgWin, askWin]) if (shown(w)) w.setIgnoreMouseEvents(on);
       },
       userAt: () => { const p = screen.getCursorScreenPoint(); return onWindows([p]) ? `${p.x},${p.y}` : ''; },
       owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd),
     },
     cursor,
+    notepad: openNote,
+    panelOpen: () => open,
     resolve,
     recipes,
     commands,
@@ -385,35 +445,39 @@ function startSession() {
     timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
       if (ev.type === 'status') {
-        if (ev.approval && !open) setOpen(true);
-        layout();
+        status = ev;
         if (ev.state !== 'trabalhando') cursor.hide(ev.state === 'parada' ? 0 : undefined);
       }
-      if (ev.type === 'stopped') { globalShortcut.unregister(STOP_KEY); if (ev.reason && !open) setOpen(true); }
-      if (ev.type === 'stopped') { models.claude = null; send({ type: 'models' }); }
+      if (ev.type === 'partial') partial = ev.text;
+      if (ev.type === 'log' && ev.kind === 'usuario') request = ev.text;
+      if (ev.type === 'stopped') { globalShortcut.unregister(STOP_KEY); models.claude = null; partial = ''; send({ type: 'models' }); closeAsk(); }
       if (ev.type === 'ask') showAsk(ev.ask);
-      if (ev.type === 'config') setOpen(true); // “edite o comando…”
-      if (ev.type === 'stopped') closeAsk();
-      send(ev);
+      if (ev.type === 'config') return setOpen(!ev.close, { talk: ev.talk, command: ev.command }); // “abra as configurações”, “edite o comando…”
+      send(ev.type === 'status' ? { ...ev, card: card() } : ev);
       announce(ev);
+      if (['status', 'partial', 'log', 'stopped'].includes(ev.type)) setLine();
+      if (ev.type === 'status') arrange();
+      tray?.show(status, !!ask);
       const cue = cues.next(ev); // sempre: é ele que acompanha o estado, mesmo com os toques desligados
+      if (cue === 'pronto') messages.add({ kind: 'aviso', text: 'Pode falar. Ctrl+Alt+P encerra.', ms: 4000 });
       if (cue && cfg.sounds) { session.cued(); send({ type: 'cue', name: cue }); }
     },
   });
-  if (!globalShortcut.register(STOP_KEY, () => session && session.stop())) send({ type: 'log', kind: 'aviso', text: 'O atalho Ctrl+Alt+P já está em uso por outro programa. Use os botões Interromper e Encerrar.' });
+  if (!globalShortcut.register(STOP_KEY, () => session && session.stop())) { const ev = { type: 'log', kind: 'aviso', text: 'O atalho Ctrl+Alt+P já está em uso por outro programa. Para encerrar, use o ícone perto do relógio.' }; send(ev); announce(ev); }
   messages.keep(m => !m.update); // volta quando a sessão acabar
   session.start({ mic: true });
 }
 
 const actions = {
-  ready: () => ({ open, cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
+  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'configurações; ou ir para a pergunta ou confirmação que está na tela'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
   update: () => applyUpdate(),
   start: () => startSession(),
   engine: (name) => setEngine(name),
   stop: () => session && session.stop(),
   interrupt: () => session && session.interrupt(),
   mic: (on) => session && session.setMic(!!on),
-  text: (t) => { setFocusable(false); if (session) session.say(String(t).slice(0, 8000)); },
+  size: (w, h) => { if (card() && w > 0 && h > 0) { cardSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
+  text: (t) => { setOpen(false); if (session) session.say(String(t).slice(0, 8000)); },
   approve: async (id, choice, focused) => { if (focused) await giveBack(); if (session) session.answer(id, choice); send({ type: 'permissions' }); },
   focusApproval: () => focusApproval(),
   permissions: () => permissions.list,
@@ -426,33 +490,35 @@ const actions = {
   revoke: (key) => revoke(() => permissions.revoke(key)),
   revokeAll: () => revoke(() => permissions.clear()),
   commands: () => commands.view(),
-  editCommand: (id, change) => { setFocusable(false); return commands.edit(id, change && typeof change === 'object' ? change : {}); },
+  editCommand: (id, change) => commands.edit(id, change && typeof change === 'object' ? change : {}),
   forgetCommand: (id) => commands.forget(id),
   forgetCommands: () => commands.clear(),
   sounds: (on) => { cfg.sounds = !!on; saveCfg(); if (on && session) session.cued(); }, // ao ligar, a janela toca uma amostra
   open: (v) => setOpen(!!v),
   focus: () => setFocusable(true),
   speechSettings: (code) => shell.openExternal(code === 'microfone' ? 'ms-settings:privacy-microphone' : 'ms-settings:privacy-speech'),
-  dragStart: () => { const p = screen.getCursorScreenPoint(), b = overlay.getBounds(); drag = { p, right: b.x + b.width, bottom: b.y + b.height }; },
-  dragMove: () => {
-    if (!drag) return;
-    const p = screen.getCursorScreenPoint();
-    cfg.x = drag.right + p.x - drag.p.x; cfg.y = drag.bottom + p.y - drag.p.y;
-    layout();
-  },
-  dragEnd: () => { if (drag) { drag = null; saveCfg(); } },
-  menu: () => Menu.buildFromTemplate([
-    ...(updater.next ? [{ label: `Atualizar para a versão ${updater.next}`, enabled: !updating && !(session && session.active), click: applyUpdate }, { type: 'separator' }] : []),
-    { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
-    ...modelMenu(),
-    { label: 'Modo rápido', type: 'checkbox', checked: !!cfg.fast, click: () => { const ev = { type: 'log', kind: 'acao', text: models.setFast(!cfg.fast).text }; send(ev); announce(ev); } },
-    { label: `Comandos lembrados (${commands.size})…`, click: showCommands },
-    { label: `Permissões liberadas (${permissions.size})…`, click: showConfig },
-    { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
-    { type: 'separator' },
-    { label: 'Fechar o 2M Listen', click: () => { if (session) session.stop(); app.quit(); } },
-  ]).popup({ window: overlay }),
+  menu: () => { menuOpen = true; buildMenu().popup({ window: overlay, callback: () => { menuOpen = false; if (open && !overlay.isFocused()) setOpen(false); } }); },
 };
+const buildMenu = () => Menu.buildFromTemplate([
+  ...(updater.next ? [{ label: `Atualizar para a versão ${updater.next}`, enabled: !updating && !active(), click: applyUpdate }, { type: 'separator' }] : []),
+  ...(active() ? [
+    ...(session.state === 'trabalhando' ? [{ label: 'Interromper a tarefa', click: () => session && session.interrupt() }] : []),
+    { label: 'Microfone\tCtrl+Alt+L', type: 'checkbox', checked: !!session.mic, click: listen },
+    { label: 'Encerrar sessão\tCtrl+Alt+P', click: () => session && session.stop() },
+  ] : [{ label: 'Começar a ouvir\tCtrl+Alt+L', click: startSession }]),
+  { type: 'separator' },
+  { label: 'Configurações\tCtrl+Alt+O', click: showConfig },
+  { label: 'Conversa', click: () => setOpen(true, { focus: true, talk: true }) },
+  { type: 'separator' },
+  { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
+  ...modelMenu(),
+  { label: 'Modo rápido', type: 'checkbox', checked: !!cfg.fast, click: () => { const ev = { type: 'log', kind: 'acao', text: models.setFast(!cfg.fast).text }; send(ev); announce(ev); } },
+  { label: `Comandos lembrados (${commands.size})…`, click: showAt('cmd-title') },
+  { label: `Permissões liberadas (${permissions.size})…`, click: showAt('cfg-title') },
+  { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
+  { type: 'separator' },
+  { label: 'Fechar o 2M Listen', click: () => { if (session) session.stop(); app.quit(); } },
+]);
 
 // ---------------------------------------------------------------- usado pelo main.js
 // d: { cleanEnv(), findBin('claude' ou 'codex'), showMain(), hasMain(), closeMain(), isMain(webContents) }
@@ -461,6 +527,7 @@ function init(d) {
   loadCfg();
   permissions = new Permissions(path.join(app.getPath('userData'), 'assistente-permissoes.json'));
   models = new Models({ cfg, save: saveCfg, runs: new Runs(path.join(app.getPath('userData'), 'assistente-execucoes.jsonl')), onChange: () => send({ type: 'models' }) });
+  notes = new Notes(path.join(app.getPath('userData'), 'assistente-textos'));
   recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
   commands = new Commands(path.join(app.getPath('userData'), 'assistente-comandos.json'), { recipes, onChange: () => send({ type: 'commands' }) }); // %APPDATA% é de cada usuário do Windows
   ipcMain.handle('assistant:do', (e, name, ...args) => {
@@ -476,14 +543,24 @@ function init(d) {
     cfg.enabled = !!c.enabled; cfg.model = ['sonnet', 'opus', 'haiku', ''].includes(c.model) ? c.model : 'sonnet';
     saveCfg(); setEnabled(cfg.enabled);
   });
-  screen.on('display-metrics-changed', layout);
-  screen.on('display-removed', layout);
+  screen.on('display-metrics-changed', arrange);
+  screen.on('display-removed', arrange);
   updater = new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
   setEnabled(cfg.enabled);
   updater.check();
   setInterval(() => { if (!updating) updater.check(); }, CHECK_EVERY);
 }
-function dispose() { if (session) session.stop(); if (overlay && !overlay.isDestroyed()) overlay.destroy(); overlay = null; cursor.dispose(); }
+function dispose() {
+  if (session) session.stop();
+  if (overlay && !overlay.isDestroyed()) overlay.destroy();
+  overlay = null; open = false;
+  clearTimeout(lineTimer); line = null; messages.clear();
+  if (msgWin && !msgWin.isDestroyed()) msgWin.destroy();
+  if (tray) tray.destroy();
+  tray = null;
+  for (const key of [LISTEN_KEY, PANEL_KEY]) globalShortcut.unregister(key);
+  cursor.dispose();
+}
 const visible = () => !!overlay && !overlay.isDestroyed();
 
 module.exports = { init, dispose, visible, reveal };

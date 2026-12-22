@@ -14,36 +14,46 @@ npm start
 `npm run instalar` cria os atalhos na Área de Trabalho e no Menu Iniciar; `npm run desinstalar` os remove.
 
 ## Como usar
-Um **botão flutuante** fica por cima de qualquer programa. Clique nele, depois em **Iniciar sessão**, e fale o que quer fazer no computador.
+Nada fica fixo na tela. O 2M Listen mora no **ícone perto do relógio** do Windows (se ele não aparecer, abra a setinha **^** e arraste-o para fora).
+Aperte **Ctrl+Alt+L**, espere o “Pode falar” e diga o que quer fazer no computador.
+- **Ctrl+Alt+L**: começa a ouvir; durante a sessão, desliga e liga o microfone.
+- **Ctrl+Alt+O**: abre e fecha as **configurações**. Se houver uma pergunta ou uma confirmação na tela, leva o teclado até ela.
+- **Ctrl+Alt+P**: encerra a sessão.
+- **Ícone**: um clique abre as configurações; o botão direito abre o menu. O ponto colorido indica o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta; cinza, sem microfone; sem ponto, parado. Pelo teclado: Win+B, setas e Enter.
+- **Por voz**, durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”. Só “abra as configurações” pergunta se são as do app, do Windows ou do programa em uso.
+- O painel das configurações traz também a conversa e um campo para escrever pedidos. Ele fecha com **Esc** ou ao clicar fora; aberto por voz, não tira o foco do programa em uso.
+
 O assistente vê a tela, usa mouse e teclado e também os conectores da sua conta do Claude ou do ChatGPT (Gmail, Drive etc.).
-- **Claude ou Codex**: escolha acima de **Iniciar sessão** ou no botão direito do botão flutuante. A escolha fica guardada e vale na próxima sessão; cada um tem o seu modelo. Confirmações, receitas e permissões liberadas são as mesmas nos dois, menos as de conectores, que são de cada conta.
+- **Claude ou Codex**: escolha acima de **Iniciar sessão** ou no botão direito do ícone. A escolha fica guardada e vale na próxima sessão; cada um tem o seu modelo. Confirmações, receitas e permissões liberadas são as mesmas nos dois, menos as de conectores, que são de cada conta.
   Onde este texto diz “Claude”, vale para a IA escolhida.
-- **Modelo e esforço do Codex**: em **⚙**, no botão direito do botão flutuante ou por voz. A lista de modelos e os esforços que cada um aceita vêm do próprio Codex, conforme a sua conta.
+- **Modelo e esforço do Codex**: nas configurações, no botão direito do ícone ou por voz. A lista de modelos e os esforços que cada um aceita vêm do próprio Codex, conforme a sua conta.
   - **Quando vale**: no próximo pedido, sem reiniciar a sessão. O que está em andamento termina como começou. (No Claude, o modelo vale na próxima sessão.)
   - **Perfis**: *rápido* (esforço baixo: responde antes e gasta menos tokens), *equilibrado* (médio) e *raciocínio aprofundado* (alto: pensa mais, demora mais e gasta mais tokens). Só mudam o esforço, não o modelo.
   - **Padrão**: o modelo que o Codex indicar (no modo rápido, o GPT-6.1 Terra) e esforço baixo. **Restaurar padrão** volta a ele. Se o modelo escolhido sair da sua conta, ou não aceitar o esforço, o app usa o padrão e avisa.
   - **Por voz**: “qual modelo e esforço estou usando?”, “quais modelos estão disponíveis?”, “quais esforços o GPT-6.2 Sol aceita?”, “explique os perfis de raciocínio”, “quando a troca de modelo entra em vigor?”, “use o modelo GPT-6.2 Sol com esforço alto”, “use o perfil equilibrado”, “restaure o modelo e o esforço padrão”. Quem responde é o app, sem consultar a IA e sem parar a tarefa.
   - **Solicitado não é confirmado**: o Codex só diz qual modelo respondeu quando troca o que foi pedido, e nunca informa o esforço efetivo. Sem esse aviso, o app mostra “não informado”. “Na sessão” é o que o Codex anotou do pedido, e não prova quem respondeu.
   - O esforço “ultra” fica de fora: ele delega a outros agentes, que agiriam sem passar pelas suas confirmações.
-- **Só funciona em sessão**: antes de iniciar, nada ouve nem captura. A borda do botão indica o estado (verde = ativa, amarela = controlando) e o **✕** encerra.
+- **Só funciona em sessão**: antes de iniciar, nada ouve nem captura. O ponto no ícone indica o estado.
   A sessão também acaba depois de 10 minutos sem uso.
-- **Mensagens na tela**: com o painel recolhido, o que o assistente tem a dizer aparece ao lado do botão, por cima dos programas e sem tirar o foco deles.
-  A mensagem some sozinha depois do tempo de leitura (com o mouse em cima, espera) ou no **×**. Perguntas ficam até você responder ou dispensar. A conversa completa continua no painel.
-- **Atualização**: quando há uma versão mais nova que a que está em uso, um aviso com o botão **Atualizar** aparece ao lado do botão flutuante e no painel. O app confere ao abrir e a cada 30 minutos.
+- **Legenda**: o que o assistente tem a dizer, o que ele está ouvindo e o que está fazendo aparece embaixo, no centro da tela em que está o mouse, por cima dos programas e sem tirar o foco deles. Se o mouse já estiver ali, ela aparece em cima.
+  A mensagem some sozinha depois do tempo de leitura (com o mouse em cima, espera) ou no **×**. Perguntas ficam até você responder ou dispensar. A conversa completa fica no painel, em **Conversa**.
+- **Bloco de Notas, para textos compridos**: uma lista, um resumo ou um rascunho que você pediu abre lá, onde dá para rolar, copiar e usar o leitor de tela. Se uma resposta não couber na legenda, use **Ler no Bloco de Notas** ou diga “mostre a resposta no bloco de notas”.
+  Ele não é usado para tudo porque toma o foco do programa em uso. Os 20 últimos textos ficam em `assistente-textos`; para guardar um, use **Salvar como**.
+- **Atualização**: quando há uma versão mais nova que a que está em uso, um aviso com o botão **Atualizar** passa pela legenda e fica no painel e no menu do ícone. O app confere ao abrir e a cada 30 minutos.
   - **Atualizar** baixa a versão nova e reabre o app. Se as dependências mudaram, uma janela de terminal mostra a instalação antes de reabrir.
-  - No **×**, o aviso volta em 4 horas ou quando o app for aberto de novo; no painel ele continua. Durante uma sessão, o da tela espera ela acabar.
+  - O da legenda some em 30 segundos e volta em 4 horas ou quando o app for aberto de novo. Durante uma sessão, o da tela espera ela acabar.
   - Mudanças feitas na pasta e ainda não enviadas ao GitHub nunca são descartadas: se atrapalharem, o app avisa e não atualiza.
 - **Cursor do assistente**: uma seta laranja, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com um anel. É só um desenho: não recebe cliques e não aparece nas capturas.
-- **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece ao lado do botão flutuante (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
-  Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até o botão, o assistente espera você clicar.
-- **Confirmação**: quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
-  - **Pelo teclado**: clique na confirmação para ativá-la (a borda muda de cor); aí **Enter** permite uma vez e **Esc** recusa. Ela não toma o foco ao aparecer, então um Enter dado em outro programa ou num campo do painel não permite nada.
+- **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece na legenda (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
+  Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até a legenda, o assistente espera você clicar.
+- **Confirmação**: aparece num cartão no centro da tela e some quando você responde. Quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
+  - **Pelo teclado**: **Ctrl+Alt+O**, ou um clique na confirmação, a ativa (a borda muda de cor); aí **Enter** permite uma vez e **Esc** recusa. Ela não toma o foco ao aparecer, então um Enter dado em outro programa ou num campo do painel não permite nada. A própria IA não consegue clicar nem digitar nela.
   - **Permitir uma vez / Permitir tudo**: vale para o que está na lista, naquela tarefa.
   - **Permitir sempre**: não pergunta mais para aquele tipo de ação. O que fica liberado aparece em cada item: arquivos de uma pasta (sem as subpastas), consultas do PowerShell que só leem, um comando exato, uma ferramenta de um conector, um programa ou um botão num programa.
   - **Sempre perguntam**: excluir, pagar, comprar, enviar, publicar, instalar, aceitar termos, comandos que apagam ou rodam outros programas, arquivos executáveis e pastas do sistema. Na lista aparecem primeiro, como ação de risco.
-  - **Ver e revogar**: botão **⚙** do painel, ou botão direito no botão flutuante → **Permissões liberadas**.
+  - **Ver e revogar**: nas configurações, ou botão direito no ícone → **Permissões liberadas**.
 - **Rapidez**: o assistente lê os botões e campos da janela em uso pela acessibilidade do Windows, faz vários passos por resposta e só usa imagem quando o programa não descreve os próprios controles.
-- **Modo rápido** (⚡): vem ligado. Liga e desliga em **⚙**, no botão direito do botão flutuante ou por voz: “desligue o modo rápido”.
+- **Modo rápido** (⚡): vem ligado. Liga e desliga nas configurações, no botão direito do ícone ou por voz: “desligue o modo rápido”.
   - **O simples ele faz sozinho**, sem consultar a IA: “abra a calculadora” (o nome tem de ser exatamente o do programa), “abra o Gmail”, “aumente o volume”, “próxima música”. Se não der certo, a IA assume.
   - **Termina antes**: quando os passos dão certo e não há o que conferir, a frase final aparece na hora. Depois de uma ação de risco, a IA sempre olha a tela antes de dizer que deu certo.
   - **Começa a pensar antes**: a IA recebe o pedido assim que ele vira texto, mas nada é feito nem mostrado até o app ter certeza de que você terminou. Se você continuar falando, ela recebe a frase inteira; o que foi adiantado gasta um pouco do limite da conta.
@@ -51,26 +61,26 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **No Claude**, usa esforço baixo (vale na próxima sessão).
   - **As confirmações são as mesmas.**
 - **Receitas**: uma tarefa que deu certo é repetida sem consultar o Claude quando você faz o mesmo pedido, com as mesmas confirmações. Se algo na tela estiver diferente, o Claude assume e a receita antiga é descartada.
-  Só vira receita o que você disse por inteiro: pedidos que falam de senha ou código, ou que dependem do dia, da conversa ou de conectores, continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
+  Só vira receita o que você disse por inteiro: pedidos que falam de senha ou código, ou que dependem do dia, da conversa ou de conectores, continuam indo para o Claude. Para apagar todas: botão direito no ícone.
 - **Lembre deste comando**: diga isso depois de uma tarefa que deu certo (ou “…e lembre deste comando” no próprio pedido) e o app guarda a frase, o que foi feito, os parâmetros e as respostas que você deu. Na próxima vez, mesmo em outra sessão, ele não repete as perguntas.
   - **Atalho**: “lembre deste comando: quando eu disser relatório, abra a planilha de vendas”.
   - **Pergunta só o que mudou**: se a tarefa foi feita na janela em uso e agora você está em outro programa, pergunta onde fazer; se o destino de uma alteração não é o da outra vez, pergunta mesmo que ela esteja em “Permitir sempre”. Uma frase parecida (“…para o Pedro”) serve só de referência.
   - **É memória, não autorização**: ação de risco mostra o efeito e o destino e pede confirmação a cada execução. Numa sequência, cada uma tem a sua confirmação. O que já foi de risco continua sendo, mesmo que a IA esqueça de marcar.
   - **O que não é guardado**: senhas, códigos, chaves, números de cartão e CPF; pedidos que falam disso; textos que você não ditou, como os que vieram da tela ou da IA; tarefas interrompidas, recusadas ou com erro. O app diz o que ficou de fora. O filtro de segredos reconhece formatos e palavras conhecidos: não dite segredos num comando que vai guardar.
-  - **Listar, editar e esquecer**: em **⚙ → Comandos lembrados** ou por voz: “quais comandos você lembra?”, “edite o comando relatório”, “mude a frase do comando relatório para vendas”, “no comando relatório, troque o destinatário por ana@exemplo.com”, “esqueça o comando relatório”, “esqueça todos os comandos”. Esquecer ou mudar um comando também descarta a receita dele.
+  - **Listar, editar e esquecer**: nas configurações, em **Comandos lembrados**, ou por voz: “quais comandos você lembra?”, “edite o comando relatório”, “mude a frase do comando relatório para vendas”, “no comando relatório, troque o destinatário por ana@exemplo.com”, “esqueça o comando relatório”, “esqueça todos os comandos”. Esquecer ou mudar um comando também descarta a receita dele.
 - **Só português**: o reconhecimento de voz é fixo em português, sem detectar o idioma e sem traduzir. As respostas e os avisos também saem em português do Brasil. Nomes de programas e termos em inglês (Edge, Discord, Claude) ficam como você disse.
 - **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 955 MB) e apaga o antigo, se houver.
   Com o microfone ligado, ele usa por volta de 1,3 GB de memória.
   Se o reconhecimento local não abrir, o app avisa e usa o do Windows (*Privacidade → Fala → Reconhecimento de fala online*), que envia o áudio à Microsoft.
 - **Espera você terminar**: uma pausa no meio não corta o pedido. O assistente age cerca de 1,5 segundo depois de uma frase completa e espera uns 3 segundos se ela parou em “abra o…”. O que vem depois da pausa é reconhecido junto com o começo.
   Muletas soltas (“tipo”, “então”, “hum”) são ignoradas e nunca interrompem a tarefa em andamento. “…e escreva para o Arthur”, dito logo depois, é emendado no pedido anterior. Os tempos ficam em `WAITS`, em `assistant/phrase.js`.
-- **Janelinha de dúvida**: pedido claro é executado direto. Se ele ficou incompleto ou tem mais de um sentido, uma janelinha faz uma pergunta curta, com duas ou três opções numeradas. Responda por voz (“a segunda”, “pode ser a última”, o nome da opção ou outra coisa), clique, escreva ou cancele (“cancela”, “nenhuma”).
+- **Janelinha de dúvida**: pedido claro é executado direto. Se ele ficou incompleto ou tem mais de um sentido, uma janelinha faz uma pergunta curta, com duas ou três opções numeradas. Responda por voz (“a segunda”, “pode ser a última”, o nome da opção ou outra coisa), clique, escreva ou cancele (“cancela”, “nenhuma”). Pelo teclado: **Ctrl+Alt+O** e o número da opção.
   É uma pergunta só por pedido: depois da resposta, a IA executa ou diz o que falta. Só há outra se você recusar uma ação, para saber o que prefere, ou se você completar a frase e o pedido inteiro ainda tiver mais de um sentido.
-  Ela não tira o foco do programa em uso nem para a tarefa em andamento, e a de pedido incompleto some sozinha depois de 45 segundos. Ações de risco continuam pedindo confirmação no painel.
+  Ela não tira o foco do programa em uso nem para a tarefa em andamento, e a de pedido incompleto some sozinha depois de 45 segundos. Ações de risco continuam pedindo confirmação.
 - **Resultado e próximo passo**: ao terminar, o assistente diz em uma frase o que ficou feito e, quando faz sentido, sugere um próximo passo: “Abri a planilha de vendas. Posso ordenar por data?”.
-  - **Aceitar**: diga ou escreva “sim” (ou “pode fazer”, “quero”). “Ok” e “obrigado” não aceitam. Para mudar algo, diga “sim, mas por nome”; para outra coisa, faça o pedido normalmente.
+  - **Aceitar**: clique em **Sim**, diga ou escreva “sim” (ou “pode fazer”, “quero”). “Ok” e “obrigado” não aceitam. Para mudar algo, diga “sim, mas por nome”; para outra coisa, faça o pedido normalmente.
   - **Nada anda sem a sua resposta**: até lá o app barra qualquer ação da IA. “Não”, o **×** da mensagem ou 1 minuto sem resposta dispensam a sugestão, e um “sim” dito depois não vale.
-  - **O “sim” não confirma ação de risco**: enviar, excluir, pagar e as outras continuam pedindo confirmação no painel.
+  - **O “sim” não confirma ação de risco**: enviar, excluir, pagar e as outras continuam pedindo confirmação.
   - Uma receita repetida diz o que foi feito, mas não traz sugestão, porque a IA não participa.
 - **Toques**: as respostas aparecem escritas na tela, e sons curtos dizem o que está acontecendo sem você precisar olhar. Subindo, é a sua vez; descendo, parou.
   - **Pode falar**: duas notas subindo, quando o microfone começa a ouvir.
@@ -81,7 +91,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Não entendi**: duas notas iguais; repita. **Interrompido**: duas notas descendo. **Erro**: duas notas quase iguais, descendo. **Sessão encerrada**: três notas descendo.
   O botão **🔔** do painel liga e desliga. Para mudar os sons, edite `SOUNDS` em `assistant/cues.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
-- Botão direito no botão flutuante: escolher a IA, o modelo e o esforço, ver os comandos lembrados e as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
+- Botão direito no ícone: começar a ouvir, interromper, ligar e desligar o microfone, escolher a IA, o modelo e o esforço, ver os comandos lembrados e as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
 ## Dados e privacidade
 Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas.
@@ -96,6 +106,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistente-voz`: modelo do reconhecimento de fala.
 - `assistente-bin`: auxiliar do Windows, compilado de `assistant/helper.cs` na primeira sessão.
 - `assistente`: pasta de trabalho da IA, vazia de propósito.
+- `assistente-textos`: os últimos textos abertos no Bloco de Notas.
 
 ## Código
 - `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com a IA e as ações.
@@ -109,7 +120,8 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.
 - `assistant/offer.js`: separa o resultado da sugestão de próximo passo e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
-- `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/approve-keys.js`: Enter e Esc na confirmação. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
+- `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/approve-keys.js`: Enter e Esc na confirmação. `assistant/cursor.js`: a seta na tela.
 - `assistant/update.js`: compara as versões e atualiza a pasta (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
 - **Publicar uma versão**: aumente o número com `npm version minor --no-git-tag-version` (ou `patch`), faça o commit e o push na `main`. Sem número novo, ninguém é avisado.
-- `npm test` roda os testes.
+- `assistant/messages.js`: o que aparece na legenda, por quanto tempo e onde. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações. `assistant/notes.js`: o Bloco de Notas.
+- `npm test` roda os testes. `npm run telas` abre as janelas de verdade, com a IA e o microfone simulados, e confere cada uma.

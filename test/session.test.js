@@ -324,3 +324,23 @@ test('responder à janelinha não aprova ação consequente', async () => {
   say(m.s, 'sim'); say(m.s, 'pode fazer'); await tick(100);
   assert.strictEqual(m.s.approvals.length, 1); assert.ok(!m.ops().includes('click')); m.s.stop();
 });
+
+// ---------------------------------------------------------------- a interface por voz e o Bloco de Notas
+test('“abra as configurações do 2M Listen” não vai para a IA nem para a tarefa; sem dizer de quem, pergunta uma vez', async () => {
+  const m = make(); say(m.s, 'Abra as configurações do 2M Listen'); await tick(40);
+  assert.ok(m.events.some(e => e.type === 'config' && !e.close)); assert.deepStrictEqual([orders(m), cancels(m)], [[], 0]); m.s.stop();
+  const n = idle(); say(n.s, 'Abra as configurações'); await tick(40);
+  assert.deepStrictEqual(asks(n)[0].options, ['Do 2M Listen', 'Do Windows', 'Do programa em uso']);
+  say(n.s, 'Do Windows'); await tick(40); assert.deepStrictEqual(orders(n), ['Abrir as configurações do Windows']); n.s.stop();
+  const o = idle(); say(o.s, 'Abra as configurações'); await tick(40); say(o.s, 'a primeira'); await tick(40);
+  assert.ok(o.events.some(e => e.type === 'config')); assert.deepStrictEqual(orders(o), []); o.s.stop();
+});
+test('texto comprido vai para o Bloco de Notas, pela IA ou a pedido; e a IA não usa os atalhos do assistente', async () => {
+  const m = make(), notes = []; m.s.d.notepad = async (...a) => { notes.push(a); };
+  assert.ok(!(await m.s.runTool('mostrar_texto', { titulo: 'Lista', texto: 'a\nb' })).isError); assert.ok((await m.s.runTool('mostrar_texto', { titulo: 'x', texto: ' ' })).isError);
+  m.s.told('Encontrei três arquivos.'); say(m.s, 'Mostre a resposta no bloco de notas'); await tick(40);
+  assert.deepStrictEqual(notes, [['Lista', 'a\nb'], ['Resposta do assistente', 'Encontrei três arquivos.']]);
+  m.s.d.notepad = async () => { throw new Error('sumiu'); }; assert.match((await m.s.runTool('mostrar_texto', { titulo: 'x', texto: 'y' })).content[0].text, /Bloco de Notas: sumiu/);
+  for (const teclas of ['ctrl+alt+o', 'Alt+Ctrl+L', 'control+alt+p']) assert.ok((await m.s.runTool('teclas', { teclas })).isError, teclas);
+  assert.ok(!m.ops().includes('keys')); m.s.stop();
+});

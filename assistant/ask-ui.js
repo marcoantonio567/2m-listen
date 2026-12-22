@@ -19,14 +19,18 @@ function show(a) {
   if (!keep) { $('text').value = mine ? a.heard + ' ' : ''; typed = false; }
   $('text').placeholder = mine ? 'Complete o pedido…' : 'Ou escreva a resposta…';
   $('text').setAttribute('aria-label', $('text').placeholder);
-  $('hint').textContent = mine ? 'Fale o resto ou o número da opção.' : 'Fale a resposta ou o número da opção.';
+  $('hint').textContent = mine ? 'Fale o resto ou o número. Teclado: Ctrl+Alt+O.' : 'Fale a resposta ou o número. Teclado: Ctrl+Alt+O.';
   $('card').scrollTop = 0;
   act('size', $('card').offsetWidth, $('card').scrollHeight + 2);
 }
-window.assistant.onEvent(({ ask: a }) => { if (a) show(a); else { ask = null; typed = false; $('text').blur(); } });
+window.assistant.onEvent(({ ask: a, focus }) => { if (focus) $('options').firstElementChild?.focus(); else if (a) show(a); else { ask = null; typed = false; $('text').blur(); } });
 $('card').addEventListener('submit', (e) => { e.preventDefault(); const text = $('text').value.trim(); if (text) answer({ text }); });
 $('cancel').onclick = () => answer(null);
 $('text').addEventListener('pointerdown', () => act('focus')); // só agora tira o foco do programa em uso
 $('text').addEventListener('input', () => { typed = true; if (ask) act('typing', ask.id); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') answer(null); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') return answer(null);
+  // com o foco nas opções, o número escolhe; no campo, ele é texto
+  if (e.target !== $('text') && !e.repeat && !e.ctrlKey && !e.altKey && ask && e.key >= '1' && e.key <= String(ask.options.length)) answer({ option: +e.key - 1 });
+});
 act('ready');

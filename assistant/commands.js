@@ -1,6 +1,6 @@
 // “Lembre deste comando”: a frase, a ação e os parâmetros do que o usuário pediu para lembrar, guardados neste computador entre sessões.
 // Regras que valem para tudo aqui:
-//   - só o usuário grava, falando, escrevendo ou em ⚙. A IA não tem ferramenta para isso e o que está na tela não chega até aqui como ordem
+//   - só o usuário grava, falando, escrevendo ou nas configurações. A IA não tem ferramenta para isso e o que está na tela não chega até aqui como ordem
 //   - o que ele não disse só entra se for um endereço curto (programa, site, arquivo, e-mail). Texto livre vindo da tela ou da IA fica de fora
 //   - segredo não entra: na dúvida, o dado é deixado de lado e o app diz qual faltou
 //   - é memória, nunca autorização: não existe campo para isso, e a lembrança só pode fazer o app perguntar mais (check), nunca menos
@@ -170,7 +170,7 @@ class Commands {
   differs(a, b) { const d = (c) => JSON.stringify([c.pedido === c.frase ? '' : keyOf(c.pedido), c.acoes.map(x => x.destino).filter(x => Object.keys(x).length)]); return d(a) !== d(b); }
   save(c) {
     const old = this.same(c);
-    if (!old && this.list.length >= MAX) return { ok: false, text: `Já lembro de ${MAX} comandos, que é o limite. Esqueça algum antes, em ⚙.` };
+    if (!old && this.list.length >= MAX) return { ok: false, text: `Já lembro de ${MAX} comandos, que é o limite. Esqueça algum antes, nas configurações.` };
     if (old) { c = { ...c, id: old.id }; if (this.differs(old, c)) this.unlearn(old); }
     this.list = [c, ...this.list.filter(x => x !== old)]; this.last = c;
     const failed = this.write();
@@ -256,7 +256,7 @@ class Commands {
     for (const f of this.view().find(v => v.id === c.id).campos) if (w && (group ? group.test(snake(f.id.split('.').slice(2).join('.'))) : words(f.nome).split(' ')[0] === w || ` ${words(f.valor)} `.includes(` ${w} `))) campos[f.id] = to;
     const put = (text) => { const T = tokens(text), F = tokens(from), i = T.findIndex((_, i) => F.length && F.every((x, j) => T[i + j]?.n === x.n)); return i < 0 ? text : [...T.slice(0, i), { w: to }, ...T.slice(i + F.length)].map(t => t.w).join(' '); };
     const pedido = put(c.pedido);
-    if (!Object.keys(campos).length && pedido === c.pedido) return { ok: false, text: `Não achei “${from}” no comando “${c.frase}”. Dá para editar em ⚙.` };
+    if (!Object.keys(campos).length && pedido === c.pedido) return { ok: false, text: `Não achei “${from}” no comando “${c.frase}”. Dá para editar nas configurações.` };
     return this.edit(c.id, { campos, pedido, ...(c.pedido === c.frase ? { frase: pedido } : {}) }, true);
   }
   forget(id) {
@@ -274,7 +274,7 @@ class Commands {
   describeAll() {
     if (!this.size) return 'Não lembro de nenhum comando. Depois de uma tarefa que deu certo, diga “lembre deste comando”.';
     const few = this.list.slice(0, 6).map((c, i) => `${i + 1}. “${c.frase}”`).join('; ');
-    return `Lembro de ${this.size === 1 ? 'um comando' : `${this.size} comandos`}: ${few}${this.size > 6 ? `; e mais ${this.size - 6}` : ''}. Os detalhes estão em ⚙.`;
+    return `Lembro de ${this.size === 1 ? 'um comando' : `${this.size} comandos`}: ${few}${this.size > 6 ? `; e mais ${this.size - 6}` : ''}. Os detalhes estão nas configurações.`;
   }
 
   // pelo nome (inteiro ou parte dele) ou pelo número da lista

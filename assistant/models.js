@@ -150,7 +150,7 @@ class Models {
   }
   names() { return (this.catalog?.models || []).map(m => m.label).join(', '); }
   effortNames(id) { return this.efforts(id).map(e => effortName(e.id)).join(', ') || UNKNOWN; }
-  noList() { return 'Ainda não tenho a lista de modelos do Codex. Ela chega quando uma sessão com ele começa, ou em ⚙ → Atualizar lista.'; }
+  noList() { return 'Ainda não tenho a lista de modelos do Codex. Ela chega quando uma sessão com ele começa, ou nas configurações → Atualizar lista.'; }
 
   // ------------------------------------------------------------ execuções
   open(live) { this.live = { ...live, told: new Set() }; this.onChange(); }
@@ -234,7 +234,7 @@ class Models {
     if (!this.catalog) return this.noList();
     if (ids) return ids.map(id => `Esforços de ${this.label(id)}: ${this.effortNames(id)}.`).join(' ');
     const { model } = this.next();
-    return [models && `Modelos do Codex: ${this.names()}.`, efforts && `Esforços de ${this.label(model)}: ${this.effortNames(model)}.`, `Perfis: rápido, equilibrado e raciocínio aprofundado. Os detalhes estão em ⚙.`].filter(Boolean).join(' ');
+    return [models && `Modelos do Codex: ${this.names()}.`, efforts && `Esforços de ${this.label(model)}: ${this.effortNames(model)}.`, `Perfis: rápido, equilibrado e raciocínio aprofundado. Os detalhes estão nas configurações.`].filter(Boolean).join(' ');
   }
   profiles() {
     const { model } = this.next();

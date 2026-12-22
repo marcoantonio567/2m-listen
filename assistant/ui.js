@@ -52,12 +52,10 @@ function render() {
   $('btn-mic').classList.toggle('on', mic);
   $('btn-mic').setAttribute('aria-pressed', mic);
   $('btn-int').disabled = state !== 'trabalhando' || stopping;
-  $('mini-int').disabled = stopping;
-  $('btn-int').textContent = $('mini-int').textContent = stopping ? 'Parando…' : '■ Interromper';
+  $('btn-int').textContent = stopping ? 'Parando…' : '■ Interromper';
   $('btn-sounds').textContent = sounds ? '🔔' : '🔕';
   $('btn-sounds').setAttribute('aria-pressed', sounds);
   showUpdate();
-  $('orb').title = `${$('status').textContent} (arraste para mover)`;
 }
 // ------------------------------------------------------------ versão nova (update.js)
 let update = { version: '' };
@@ -92,13 +90,22 @@ function showApproval(a) {
   setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
   showKeys();
 }
-// O teclado só responde com a confirmação ativa (approve-keys.js). Ela não toma o foco ao aparecer: o usuário clica nela.
+// O cartão da confirmação, sozinho na tela: diz ao app o tamanho de que precisa
+function measure() {
+  if (!document.body.classList.contains('card') || !approval) return;
+  document.body.classList.add('measure');
+  const r = $('panel').getBoundingClientRect();
+  document.body.classList.remove('measure');
+  act('size', r.width, r.height);
+}
+// O teclado só responde com a confirmação ativa (approve-keys.js). Ela não toma o foco ao aparecer: o usuário clica nela ou aperta Ctrl+Alt+O.
 const inCard = () => document.hasFocus() && $('approval').contains(document.activeElement);
 const cardButton = () => document.activeElement.closest('button');
 function showKeys() {
   const on = !!approval && inCard();
   $('approval').classList.toggle('active', on);
-  $('ap-keys').textContent = on ? `Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : 'Para usar o teclado, clique nesta confirmação.';
+  $('ap-keys').textContent = on ? `Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : 'Pelo teclado: Ctrl+Alt+O, ou clique aqui.';
+
 }
 // ------------------------------------------------------------ configurações: modelo e esforço (models.js)
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
@@ -150,7 +157,8 @@ async function refreshModels() {
 // ------------------------------------------------------------ configurações: o que está sempre permitido
 function showConfig(on) {
   $('config').hidden = !on; $('log').hidden = on;
-  $('btn-cfg').setAttribute('aria-pressed', on);
+  $('btn-cfg').textContent = on ? 'Conversa' : 'Configurações';
+  if (!on) $('log').scrollTop = $('log').scrollHeight;
   if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); editing = ''; return Promise.all([loadModels(), loadConfig(), loadCommands()]); }
 }
 async function loadConfig() {
@@ -217,13 +225,18 @@ function commandForm(c) {
 }
 // apagar tudo pede um segundo clique
 function calm(b, text) { clearTimeout(b.timer); b.dataset.sure = ''; b.textContent = text; }
-function setOpen(open) { document.body.classList.toggle('open', open); $('panel').hidden = !open; $('log').scrollTop = $('log').scrollHeight; }
+function setMode(card) { document.body.classList.toggle('card', !!card); measure(); }
 
 window.assistant.onEvent((ev) => {
-  if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); }
-  else if (ev.type === 'open') setOpen(ev.open);
+  if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); setMode(ev.card); }
+  else if (ev.type === 'open') { setMode(ev.card); if (!ev.open) document.activeElement?.blur(); }
+  else if (ev.type === 'focusApproval') { if (approval) $('approval').focus({ preventScroll: true }); }
   else if (ev.type === 'update') { update = ev; showUpdate(); }
-  else if (ev.type === 'config') { const shown = showConfig(true); shown.then(() => (ev.command ? loadCommands(ev.command) : ev.at && $(ev.at).scrollIntoView())); }
+  else if (ev.type === 'config') {
+    const shown = showConfig(ev.on);
+    if (ev.focus) (state === 'parada' ? $('btn-start') : $('text')).focus();
+    shown?.then(() => (ev.command ? loadCommands(ev.command) : ev.at && $(ev.at).scrollIntoView()));
+  }
   else if (ev.type === 'commands') { if (!$('config').hidden && !editing) loadCommands(); }
   else if (ev.type === 'engine') showEngine(ev.engine);
   else if (ev.type === 'models') loadModels();
@@ -253,10 +266,10 @@ engines.forEach((b, i) => {
   b.onclick = () => act('engine', b.dataset.engine);
   b.onkeydown = (e) => { if (/^Arrow/.test(e.key)) { const other = engines[1 - i]; other.focus(); other.click(); } };
 });
-// o ✕ aparece onde estava o Interromper: o segundo clique de um clique duplo não pode encerrar a sessão
-$('btn-stop').onclick = $('mini-stop').onclick = () => { if (Date.now() - interruptedAt > 800) act('stop'); };
-for (const b of [$('btn-int'), $('mini-int')]) {
-  const go = () => { interruptedAt = Date.now(); act('interrupt'); };
+// ao lado do Interromper: o segundo clique de um clique duplo não pode encerrar a sessão
+$('btn-stop').onclick = () => { if (Date.now() - interruptedAt > 800) act('stop'); };
+{
+  const b = $('btn-int'), go = () => { interruptedAt = Date.now(); act('interrupt'); };
   // já no apertar: uma ação do assistente pode levar o mouse embora antes de o usuário soltar o botão
   b.addEventListener('pointerdown', (e) => { if (e.button === 0) go(); });
   b.addEventListener('click', (e) => { if (e.detail === 0) go(); }); // teclado
@@ -289,7 +302,6 @@ window.addEventListener('blur', () => { if ($('approval').contains(document.acti
 for (const ev of ['focusin', 'focusout']) document.addEventListener(ev, () => setTimeout(showKeys));
 window.addEventListener('focus', showKeys);
 $('btn-cfg').onclick = () => showConfig($('config').hidden);
-$('cfg-back').onclick = () => showConfig(false);
 $('using').onclick = () => showConfig(true);
 $('mdl-refresh').onclick = refreshModels;
 $('fast').onchange = async (e) => tell(await act('fast', e.target.checked));
@@ -309,26 +321,15 @@ $('text').addEventListener('keydown', (e) => {
   e.target.blur();
 });
 
-// arrastar pelo botão ou pelo cabeçalho; sem movimento, é clique
-function draggable(el, onClick) {
-  let from = null, moved = false;
-  el.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || (e.target !== el && e.target.closest('button'))) return;
-    from = { x: e.screenX, y: e.screenY }; moved = false;
-    el.setPointerCapture(e.pointerId); act('dragStart');
-  });
-  el.addEventListener('pointermove', (e) => {
-    if (!from) return;
-    if (!moved && Math.hypot(e.screenX - from.x, e.screenY - from.y) < 5) return;
-    moved = true; act('dragMove');
-  });
-  const end = () => { if (from && moved) act('dragEnd'); from = null; };
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
-  if (onClick) el.addEventListener('click', () => { if (!moved) onClick(); moved = false; });
-}
-draggable($('orb'), () => act('open', true));
-draggable($('head'));
+// Esc fecha o painel; na confirmação ele recusa (acima) e, editando um comando, cancela a edição
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest?.('.edit')) act('open', false); });
 document.addEventListener('contextmenu', (e) => { e.preventDefault(); act('menu'); });
 
-act('ready').then((r) => { state = r.state; update = r.update; sounds = r.cfg.sounds; showEngine(r.cfg.engine); setOpen(r.open); render(); loadModels(); });
+showConfig(false);
+act('ready').then((r) => {
+  state = r.state; mic = !!r.status.mic; update = r.update; sounds = r.cfg.sounds; showEngine(r.cfg.engine);
+  if (r.status.approval) showApproval(r.status.approval);
+  setMode(r.card);
+  $('keys').replaceChildren(...r.keys.flatMap(([key, what, ok]) => [el('dt', key), el('dd', ok ? what : 'em uso por outro programa', ok ? '' : 'changed')]));
+  render(); loadModels();
+});

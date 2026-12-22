@@ -53,13 +53,13 @@ function errorKind(error) {
 }
 function explain(error) {
   const kind = errorKind(error);
-  if (/Supported values are:.*'(low|medium|high)'|reasoning[._ ]effort/i.test(error?.message || '')) return 'O Codex não aceitou o esforço de raciocínio escolhido para este modelo. Escolha outro em ⚙ ou diga “use o esforço padrão”.';
+  if (/Supported values are:.*'(low|medium|high)'|reasoning[._ ]effort/i.test(error?.message || '')) return 'O Codex não aceitou o esforço de raciocínio escolhido para este modelo. Escolha outro nas configurações ou diga “use o esforço padrão”.';
   return {
     usageLimitExceeded: 'O limite de uso do Codex na sua conta acabou. Espere ele renovar ou use o Claude.',
     rateLimitExceeded: 'O Codex recebeu pedidos demais em pouco tempo. Espere um pouco e tente de novo.',
     serverOverloaded: 'O Codex está sobrecarregado agora. Tente de novo daqui a pouco.',
     unauthorized: 'O Codex não está conectado à sua conta. Abra um terminal, rode “codex login” e inicie a sessão de novo.',
-    modelNotFound: 'Esse modelo do Codex não está disponível na sua conta. Escolha outro em ⚙ ou diga “use o modelo padrão”.',
+    modelNotFound: 'Esse modelo do Codex não está disponível na sua conta. Escolha outro nas configurações ou diga “use o modelo padrão”.',
     contextWindowExceeded: 'A conversa ficou longa demais. Encerre a sessão e comece outra.',
   }[kind] || 'O Codex não conseguiu concluir: ' + reason(error?.message);
 }

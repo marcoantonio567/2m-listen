@@ -7,6 +7,9 @@ const SIZE = 96, HOT = 36;   // janela quadrada; HOT: onde fica a ponta da seta 
 const LINGER = 1200;         // quanto tempo continua na tela depois que a tarefa acaba
 const DRAG_MS = 680;         // duração do arrasto feito pelo helper.cs
 
+// Fora das capturas que vão para a IA. Ao esconder e mostrar de novo, a janela passa a sair como um retângulo preto, que tapa o que está atrás:
+// só religar a proteção depois de mostrar resolve (npm run telas confere)
+const protect = (w) => { w.setContentProtection(false); w.setContentProtection(true); };
 const travelMs = (a, b) => Math.round(Math.min(280, 120 + Math.hypot(b.x - a.x, b.y - a.y) * 0.12));
 
 // leva um ponto de from até to, chamando step a cada quadro; done = true se chegou, false se foi parado
@@ -27,7 +30,7 @@ function glide(from, to, ms, step, linear = false) {
   return { done, stop: () => end(false) };
 }
 
-// home(): de onde o cursor sai na primeira vez (o botão flutuante), em coordenadas do Electron
+// home(): de onde o cursor sai na primeira vez (o mouse do usuário), em coordenadas do Electron
 function createCursor({ home }) {
   let win = null, ready = null, at = null, going = null, timer = null;
 
@@ -70,6 +73,7 @@ function createCursor({ home }) {
         send({ type: 'show' });
         if (!win.isVisible()) {
           win.showInactive();
+          protect(win);
           // os cliques, do usuário e do assistente, passam direto. Só depois de mostrar: antes, a janela voltaria a sair nas capturas
           win.setIgnoreMouseEvents(true);
         }
@@ -94,4 +98,4 @@ function createCursor({ home }) {
   };
 }
 
-module.exports = { createCursor, glide, travelMs };
+module.exports = { createCursor, glide, travelMs, protect };

@@ -22,13 +22,15 @@ function cleanEnv() {
 }
 
 app.setAppUserModelId('br.local.2mlisten');
-if (!app.requestSingleInstanceLock()) app.quit();
+// --fechar: só fecha o app que estiver aberto (scripts/instalar.js, ao desinstalar)
+const CLOSE = '--fechar';
+if (!app.requestSingleInstanceLock() || process.argv.includes(CLOSE)) app.quit();
 else {
   app.whenReady().then(() => assistant.init({
     cleanEnv, findBin,
     showMain: () => {}, hasMain: () => false, closeMain: () => {}, isMain: () => false, // não há janela principal
   }));
-  app.on('second-instance', () => { if (app.isReady()) assistant.reveal(); });
+  app.on('second-instance', (e, argv) => { if (argv.includes(CLOSE)) app.quit(); else if (app.isReady()) assistant.reveal(); });
   app.on('will-quit', () => assistant.dispose());
   app.on('window-all-closed', () => app.quit());
 }

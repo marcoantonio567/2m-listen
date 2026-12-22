@@ -7,6 +7,9 @@ Baixe o [2M-Listen-Instalador.exe](https://github.com/marcoantonio567/2m-listen-
 O instalador não tem assinatura digital, então o Windows pode avisar que não o reconhece: **Mais informações → Executar assim mesmo**.
 Também é preciso ter uma das IAs, como descrito a seguir.
 
+**Desinstalar**: Painel de Controle → Programas e Recursos (ou Configurações → Aplicativos) → **2M Listen** → Desinstalar. Se o app estiver aberto, o desinstalador o fecha.
+As suas configurações e o modelo de voz ficam em `%APPDATA%\2M Listen`, para uma próxima instalação; para apagar tudo, exclua essa pasta depois.
+
 ## Abrir pela pasta do projeto
 Precisa do Windows 10 ou 11, do Node.js e de pelo menos uma das IAs, instalada e conectada à sua conta: Claude Code (`claude` no PATH) ou Codex (`codex` no PATH, conectado com `codex login`).
 Para os avisos de atualização, também do Git, com acesso ao repositório.
@@ -16,7 +19,7 @@ npm install
 npm start
 ```
 
-`npm run instalar` cria os atalhos na Área de Trabalho e no Menu Iniciar; `npm run desinstalar` os remove.
+`npm run instalar` cria os atalhos na Área de Trabalho e no Menu Iniciar e põe **2M Listen (pasta do projeto)** na lista de programas do Windows. Para remover, use essa lista ou `npm run desinstalar`; a pasta do projeto e os dados nunca são apagados.
 O app instalado usa os mesmos atalhos, dados e configurações da pasta do projeto, e só um dos dois fica aberto por vez.
 
 ## Como usar

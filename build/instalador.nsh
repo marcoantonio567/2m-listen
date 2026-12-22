@@ -32,3 +32,54 @@
   !define MUI_FINISHPAGE_RUN_FUNCTION StartApp
   !insertmacro MUI_PAGE_FINISH
 !macroend
+
+; Os atalhos acabaram de passar para o app instalado: o item da pasta do projeto na lista de programas (scripts/instalar.js) não vale mais.
+!macro customInstall
+  ${if} $keepShortcuts == "false"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\2m-listen-pasta"
+  ${endif}
+!macroend
+
+; Ao desinstalar. Numa atualização, a versão antiga também passa por aqui: aí nada disto vale.
+; - O Windows solta os arquivos alguns instantes depois de o app fechar. O desinstalador padrão não espera: deixava o programa na pasta (300 MB)
+;   e o tirava da lista. Sem conseguir, para antes de apagar qualquer coisa, e o app continua na lista.
+; - O instalador guarda uma cópia dele para as atualizações (mais de 100 MB), que sobraria.
+; - As configurações e o modelo de voz, em %APPDATA%\2M Listen, ficam: servem a uma nova instalação e ao app da pasta do projeto.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    StrCpy $R8 0
+    ${do}
+      ClearErrors
+      FileOpen $R9 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" a ; falha enquanto o programa está em uso
+      ${ifNot} ${errors}
+        FileClose $R9
+        ${break}
+      ${endif}
+      ${ifNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+        ${break}
+      ${endif}
+      IntOp $R8 $R8 + 1
+      ${if} $R8 > 40
+        MessageBox MB_OK|MB_ICONEXCLAMATION "O 2M Listen ainda está em uso, e nada foi removido. Feche-o e desinstale de novo." /SD IDOK
+        SetErrorLevel 2
+        Quit
+      ${endif}
+      Sleep 500
+    ${loop}
+
+    SetOutPath $TEMP ; a pasta em uso não pode ser removida
+    StrCpy $R8 0
+    ${do}
+      RMDir /r "$INSTDIR"
+      IntOp $R8 $R8 + 1
+      ${ifNot} ${FileExists} "$INSTDIR\*.*"
+      ${orIf} $R8 > 40
+        ${break}
+      ${endif}
+      Sleep 500
+    ${loop}
+    ClearErrors
+
+    RMDir /r "$LOCALAPPDATA\2m-listen-updater"
+  ${endif}
+!macroend

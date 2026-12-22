@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { Files } = require('../assistant/files');
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), '2m-files-')), f = new Files({ cwd: dir, env: process.env }), at = (n) => path.join(dir, n);
+const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), '2m-files-'))), f = new Files({ cwd: dir, env: process.env }), at = (n) => path.join(dir, n);
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 test('cria, lê e altera; não substitui sem ter lido', async () => {

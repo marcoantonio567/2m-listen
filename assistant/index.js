@@ -14,6 +14,8 @@ const { Permissions } = require('./permissions');
 const { Models } = require('./models');
 const { Runs } = require('./runs');
 const { fetchModels } = require('./codex');
+const { exact } = require('./quick');
+const { execFile, spawn } = require('child_process');
 
 const STOP_KEY = 'Control+Alt+P';
 const ENGINES = { claude: 'Claude', codex: 'Codex' };
@@ -26,7 +28,7 @@ function loadCfg() {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8')); } catch {}
   delete c.speak; // das versões que liam as respostas em voz alta
-  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, sounds: true, ...c };
+  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, fast: true, sounds: true, ...c };
   if (!Object.hasOwn(ENGINES, cfg.engine)) cfg.engine = 'claude';
   delete cfg.codexModels; // lista antiga, sem os esforços: codexCatalog no lugar
 }
@@ -231,9 +233,18 @@ function startMenuItem(name) {
   for (const root of [app.getPath('appData'), process.env.ProgramData]) if (root) walk(path.join(root, 'Microsoft', 'Windows', 'Start Menu', 'Programs'), 0);
   return hits.sort((a, b) => a.label.length - b.label.length)[0];
 }
+// Tudo o que aparece no Menu Iniciar, com o nome que o usuário vê (“Calculadora”): inclui os programas da Loja, que não têm atalho em arquivo.
+let apps = [];
+function loadApps() {
+  const cmd = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress';
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true, encoding: 'utf8', timeout: 20000, maxBuffer: 4e6 }, (err, out) => {
+    if (err) return; // sem a lista, valem os atalhos do Menu Iniciar
+    try { apps = [].concat(JSON.parse(out)).filter(a => a?.Name && a.AppID && !/^https?:/i.test(a.AppID) && !/uninstall|desinstalar/i.test(a.Name)).map(a => ({ label: a.Name, id: a.AppID })); } catch {}
+  });
+}
 async function resolve(target) {
   if (!target) throw new Error('Informe o que abrir.');
-  if (/^https?:\/\//i.test(target)) return { label: new URL(target).host, web: true, open: () => shell.openExternal(target) };
+  if (/^https?:\/\//i.test(target)) return { label: new URL(target).host, web: true, exact: true, open: () => shell.openExternal(target) };
   if (/^ms-settings:[a-z0-9-]*$/i.test(target)) return { label: 'Configurações do Windows', web: true, open: () => shell.openExternal(target) }; // só abre a tela; nada muda sozinho
   const openPath = async (p) => { const err = await shell.openPath(p); if (err) throw new Error(err); };
   if (/^[a-z]:[\\/]/i.test(target)) { // só caminhos locais; \\servidor fica de fora
@@ -242,9 +253,11 @@ async function resolve(target) {
     return { label: path.basename(target) || target, file: isDir ? null : target, open: () => openPath(target) };
   }
   if (/[\\/:]/.test(target)) throw new Error('Use um endereço https://, uma tela ms-settings:, um caminho local completo ou o nome de um programa.');
+  const known = apps.filter(a => exact(a.label, target)).sort((a, b) => a.label.length - b.label.length)[0];
+  if (known) return { label: known.label, exact: true, open: async () => { spawn('explorer.exe', ['shell:AppsFolder\\' + known.id], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } };
   const item = startMenuItem(target);
   if (!item) throw new Error(`Não achei “${target}” no Menu Iniciar. Tente a tecla win e digite o nome.`);
-  return { label: item.label, open: () => openPath(item.full) };
+  return { label: item.label, exact: exact(item.label, target), open: () => openPath(item.full) };
 }
 
 // ---------------------------------------------------------------- tarefas aprendidas e tempos
@@ -273,7 +286,7 @@ function modelMenu() {
   const v = models.view('codex'), pick = (change) => () => { const r = models.choose(change), ev = { type: 'log', kind: r.ok ? 'acao' : 'erro', text: r.text }; send(ev); announce(ev); };
   const radio = (label, on, change) => ({ label, type: 'radio', checked: on, click: pick(change) });
   return [
-    { label: 'Modelo do Codex (vale no próximo pedido)', submenu: [radio(`Padrão (${v.standard.model})`, !v.choice.model, { model: '' }), ...v.models.map(m => radio(m.label, v.choice.model === m.id, { model: m.id }))] },
+    { label: 'Modelo do Codex (vale no próximo pedido)', submenu: [radio(`${cfg.fast ? 'Automático' : 'Padrão'} (${v.standard.model})`, !v.choice.model, { model: '' }), ...v.models.map(m => radio(m.label, v.choice.model === m.id, { model: m.id }))] },
     { label: 'Esforço de raciocínio (vale no próximo pedido)', submenu: [radio(`Padrão (${v.standard.effort})`, !v.choice.effort, { effort: '' }), ...v.efforts.map(e => radio(e.label, v.choice.effort === e.id, { effort: e.id }))] },
     { label: 'Modelo, esforço e diagnóstico…', click: showConfig },
   ];
@@ -293,9 +306,10 @@ function refreshModels() {
 function startSession() {
   if (session && session.active) return;
   const cues = new Cues();
+  loadApps();
   models.claude = cfg.engine === 'claude' ? cfg.model : null;
   session = new Session({
-    env: deps.cleanEnv(), engine: cfg.engine, bin: deps.findBin(cfg.engine), model: cfg.model, models,
+    env: deps.cleanEnv(), engine: cfg.engine, bin: deps.findBin(cfg.engine), model: cfg.model, models, fast: () => cfg.fast,
     workDir: path.join(app.getPath('userData'), 'assistente'), // pasta vazia: nada fica liberado só por estar nela
     helperDir: path.join(app.getPath('userData'), 'assistente-bin'),
     voiceDir: path.join(app.getPath('userData'), 'assistente-voz'),
@@ -352,6 +366,7 @@ const actions = {
   models: () => models.view(session?.active ? session.d.engine : cfg.engine),
   chooseModel: (change) => models.choose(change && { ...(typeof change.model === 'string' ? { model: change.model } : {}), ...(typeof change.effort === 'string' ? { effort: change.effort } : {}) }),
   resetModel: () => models.reset(),
+  fast: (on) => models.setFast(!!on),
   refreshModels: () => refreshModels(),
   clearRuns: () => { try { models.clearRuns(); return { ok: true, text: 'Registro de execuções apagado.' }; } catch (e) { return { ok: false, text: 'Não consegui apagar o registro: ' + e.message }; } },
   revoke: (key) => revoke(() => permissions.revoke(key)),
@@ -375,6 +390,7 @@ const actions = {
   menu: () => Menu.buildFromTemplate([
     { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
     ...modelMenu(),
+    { label: 'Modo rápido', type: 'checkbox', checked: !!cfg.fast, click: () => { const ev = { type: 'log', kind: 'acao', text: models.setFast(!cfg.fast).text }; send(ev); announce(ev); } },
     { label: `Comandos lembrados (${commands.size})…`, click: showCommands },
     { label: `Permissões liberadas (${permissions.size})…`, click: showConfig },
     { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },

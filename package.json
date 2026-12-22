@@ -8,6 +8,7 @@
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
     "tempos": "node scripts/tempos.js",
+    "medir": "node scripts/medir.js",
     "instalar": "electron scripts/instalar.js",
     "desinstalar": "electron scripts/instalar.js --remover"
   },

@@ -152,7 +152,7 @@ class Codex {
     const { notes, ...use } = this.models.next();
     for (const text of this.models.news(notes)) this.notice(text);
     turn.run = this.models.begin({ engine: 'codex', provider: this.provider, ...use });
-    turn.started = this.call('turn/start', { threadId: this.thread, input, ...(use.model ? { model: use.model } : {}), effort: use.effort }).then(r => { turn.id = turn.id || r.turn.id; }, e => this.finish(turn, { status: 'failed', error: { message: e.message } }));
+    turn.started = this.call('turn/start', { threadId: this.thread, input, ...(use.model ? { model: use.model } : {}), effort: use.effort, ...(use.tier ? { serviceTierForTurn: use.tier } : {}) }).then(r => { turn.id = turn.id || r.turn.id; }, e => this.finish(turn, { status: 'failed', error: { message: e.message } }));
   }
   finish(turn, { status, error }) {
     if (this.turn !== turn) return;

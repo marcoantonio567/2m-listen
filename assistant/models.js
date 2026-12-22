@@ -13,6 +13,8 @@ const UNKNOWN = 'não informado';
 const EFFORTS = { none: 'nenhum', minimal: 'mínimo', low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo', ultra: 'ultra' };
 // numa tarefa falada, a demora pesa mais: é o padrão do 2M Listen, seja qual for o do modelo
 const DEFAULT_EFFORT = 'low';
+// Modo rápido: o modelo que a OpenAI descreve como feito para usar o computador, enquanto o usuário não escolher outro
+const FAST_MODEL = 'gpt-6.1-terra';
 // O “ultra” liga a delegação a outros agentes mesmo com multi_agent desligado, e eles não passariam pelo gate.js
 const BLOCKED = new Set(['ultra']);
 const NO_ULTRA = 'O esforço “ultra” não fica disponível aqui: ele delega partes da tarefa a outros agentes, que agiriam fora das suas confirmações.';
@@ -48,6 +50,8 @@ function toCatalog(list, standard = '') {
   const models = list.filter(m => m && !m.hidden && typeof m.model === 'string').map(m => ({
     id: m.model, label: str(m.displayName) || m.model, description: str(m.description), effort: str(m.defaultReasoningEffort),
     efforts: (m.supportedReasoningEfforts || []).filter(e => e && typeof e.reasoningEffort === 'string').map(e => ({ id: e.reasoningEffort, description: str(e.description) })),
+    // a faixa “Fast” do Codex: mais velocidade no mesmo modelo. Em alguns ela gasta mais do limite da conta (costly)
+    ...(m.serviceTiers?.some(t => t?.id === 'priority') ? { tier: 'priority', costly: /increased usage/i.test(str(m.serviceTiers.find(t => t?.id === 'priority').description)) } : {}),
     ...(m.upgradeInfo?.retirementAt ? { retires: m.upgradeInfo.retirementAt * 1000 } : {}),
   }));
   return { at: new Date().toISOString(), standard: standard || list.find(m => m?.isDefault)?.model || '', models };
@@ -76,6 +80,9 @@ class Models {
 
   // ------------------------------------------------------------ o que é compatível
   get standard() { return this.live?.standard || this.catalog?.standard || ''; }
+  get fast() { return !!this.cfg.fast; }
+  // o modelo de quem não escolheu nenhum
+  get base() { return this.fast && this.find(FAST_MODEL) ? FAST_MODEL : this.standard; }
   find(id) { return this.catalog?.models.find(m => m.id === id); }
   label(id) { return id ? this.find(id)?.label || id : UNKNOWN; }
   efforts(id) { return (this.find(id)?.efforts || []).filter(e => !BLOCKED.has(e.id)); }
@@ -87,10 +94,10 @@ class Models {
   }
   // O que vai para o Codex no próximo pedido. Escolha que deixou de valer vira o padrão, com aviso; a preferência fica guardada.
   next() {
-    const want = { model: this.cfg.codexModel, effort: this.cfg.codexEffort }, notes = [], origin = { model: want.model ? 'escolha' : 'padrao', effort: want.effort ? 'escolha' : 'padrao' };
-    let model = want.model || this.standard, effort = want.effort;
+    const want = { model: this.cfg.codexModel, effort: this.cfg.codexEffort }, notes = [], origin = { model: want.model ? 'escolha' : this.base !== this.standard ? 'rapido' : 'padrao', effort: want.effort ? 'escolha' : 'padrao' };
+    let model = want.model || this.base, effort = want.effort;
     if (want.model && this.catalog && !this.find(want.model)) {
-      model = this.standard; origin.model = 'substituido';
+      model = this.base; origin.model = 'substituido';
       notes.push(`O modelo ${want.model} não está mais disponível na sua conta. Usando o padrão, ${this.label(model)}.`);
     }
     if (effort && !this.accepts(model, effort)) {
@@ -98,7 +105,9 @@ class Models {
       notes.push(`${this.label(model)} não aceita o esforço ${effortName(want.effort)}. Usando ${effortName(effort)}.`);
     }
     effort = effort || this.standardEffort(model);
-    return { model, effort, asked: { model: want.model || model, effort: want.effort || effort }, origin, notes };
+    // a faixa rápida só entra sozinha quando o Codex não diz que ela gasta mais do limite
+    const m = this.find(model), tier = this.fast && m?.tier && !m.costly ? m.tier : '';
+    return { model, effort, tier, asked: { model: want.model || model, effort: want.effort || effort }, origin, notes };
   }
 
   // ------------------------------------------------------------ escolher
@@ -111,7 +120,7 @@ class Models {
     const no = (text) => ({ ok: false, text });
     if (typeof model !== 'string' || (effort !== undefined && typeof effort !== 'string')) return no('Escolha inválida.');
     if (model && model !== this.cfg.codexModel && !this.find(model)) return no(this.catalog ? `O modelo ${model} não está disponível na sua conta. Disponíveis: ${this.names()}.` : this.noList());
-    const real = model && (!this.catalog || this.find(model)) ? model : this.standard;
+    const real = model && (!this.catalog || this.find(model)) ? model : this.base;
     if (BLOCKED.has(effort)) return no(NO_ULTRA);
     if (effort && !this.accepts(real, effort)) return no(`${this.label(real)} não aceita o esforço ${effortName(effort)}. Compatíveis: ${this.effortNames(real)}. Nada mudou.`);
     let extra = '';
@@ -126,10 +135,18 @@ class Models {
     const use = this.next();
     return { ok: true, text: `Codex: ${this.words(use)}.${extra} ${this.when()}${kept}` };
   }
+  // vale na hora para o app e, no Codex, no próximo pedido; no Claude, o esforço baixo vale na próxima sessão
+  setFast(on) {
+    this.cfg.fast = !!on;
+    let kept = '';
+    try { this.save(); } catch (e) { kept = ` Não consegui salvar (${e.message}): vale só até fechar o app.`; }
+    this.onChange();
+    return { ok: true, text: (on ? 'Modo rápido ligado: menos esperas. As confirmações continuam as mesmas.' : 'Modo rápido desligado.') + kept };
+  }
   reset(what = { model: true, effort: true }) { return this.choose({ ...(what.model ? { model: '' } : {}), ...(what.effort ? { effort: '' } : {}) }); }
-  words({ asked, origin }) {
-    const from = { escolha: '', padrao: ' (padrão$)', substituido: ' (indisponível; será usado o padrão)' };
-    return `modelo ${this.label(asked.model)}${from[origin.model].replace('$', ' do Codex')}, esforço ${effortName(asked.effort)}${from[origin.effort].replace('$', ' do 2M Listen')}`;
+  words({ asked, origin, tier }) {
+    const from = { escolha: '', padrao: ' (padrão$)', rapido: ' (modo rápido)', substituido: ' (indisponível; será usado o padrão)' };
+    return `modelo ${this.label(asked.model)}${from[origin.model].replace('$', ' do Codex')}, esforço ${effortName(asked.effort)}${from[origin.effort].replace('$', ' do 2M Listen')}${tier ? ', faixa rápida' : ''}`;
   }
   names() { return (this.catalog?.models || []).map(m => m.label).join(', '); }
   effortNames(id) { return this.efforts(id).map(e => effortName(e.id)).join(', ') || UNKNOWN; }
@@ -140,8 +157,8 @@ class Models {
   shut() { this.live = null; this.onChange(); }
   // cada aviso uma vez por sessão
   news(notes) { return notes.filter(n => !this.live?.told.has(n) && (this.live?.told.add(n), true)); }
-  begin({ engine, provider, asked, origin }) {
-    const run = { id: randomUUID(), at: new Date().toISOString(), t0: performance.now(), engine, provider, asked, origin, session: null, effective: {}, fallback: false, error: null };
+  begin({ engine, provider, asked, origin, tier = '' }) {
+    const run = { id: randomUUID(), at: new Date().toISOString(), t0: performance.now(), engine, provider, asked, origin, tier, session: null, effective: {}, fallback: false, error: null };
     this.current = run; this.onChange();
     return run;
   }
@@ -184,9 +201,9 @@ class Models {
     const list = this.runs?.list() || [], { asked } = this.current?.engine === engine ? this.current : use, claude = this.claude ?? this.cfg.model ?? '';
     const report = this.report(engine), last = this.current || this.last[engine] || list.find(r => r.ia === engine);
     return {
-      engine, swapped: report.fallback && (last.asked?.model || last.modelo_solicitado) === asked.model, when: this.when(), choice: { model: this.cfg.codexModel, effort: this.cfg.codexEffort },
+      engine, fast: this.fast, swapped: report.fallback && (last.asked?.model || last.modelo_solicitado) === asked.model, when: this.when(), choice: { model: this.cfg.codexModel, effort: this.cfg.codexEffort },
       line: engine === 'codex' ? `${asked.model ? this.label(asked.model) : 'Modelo padrão do Codex'} · esforço ${effortName(asked.effort)}` : `Claude · ${CLAUDE[claude] || claude}`,
-      standard: { model: this.label(this.standard), effort: effortName(this.standardEffort(model)) },
+      standard: { model: this.label(this.base), effort: effortName(this.standardEffort(model)) },
       models: (this.catalog?.models || []).map(m => ({ id: m.id, label: m.label, description: PT[m.description] || m.description, retires: m.retires || 0 })),
       efforts: this.efforts(model).map(e => ({ id: e.id, label: effortName(e.id), description: PT[e.description] || e.description })),
       profiles: PROFILES.map(p => ({ ...p, on: use.effort === p.effort, ok: !!this.catalog && this.accepts(model, p.effort) })),
@@ -203,6 +220,7 @@ class Models {
   run(c, engine) {
     if (c.type === 'status') return { text: this.describe(engine) };
     if (c.type === 'list') return { text: this.list(c) };
+    if (c.type === 'fast') return this.setFast(c.on);
     if (c.type === 'reset') return this.choose({ ...(c.model ? { model: '' } : {}), ...(c.effort ? { effort: '' } : {}) });
     if (c.type === 'missing') return { ok: false, text: this.catalog ? `Não há um modelo “${c.name}” na sua conta. Disponíveis: ${this.names()}.` : this.noList() };
     if (c.type === 'effort') return this.choose({ effort: c.effort });
@@ -243,6 +261,8 @@ const SET_EFFORT = re(`(?:${VERB})?${TO} ?${EFFORT}(?: do modelo)?${TO} (${LEVEL
 const SET_PROFILE = re(`(?:${VERB})?${TO} ?(?:perfil(?: de raciocinio)?(?: de)?(?: raciocinio)?|(?:modo (?:de )?)?raciocinio) (rapido|equilibrado|aprofundado|profundo)`);
 const SET_MODEL = re(`(?:${VERB})?${TO} ?(?:modelo)?${TO} ?(.+?)(?: (?:com|e)(?: o)? ${EFFORT}${TO} (${LEVEL}))?`);
 
+const FAST = re('((?:des)?(?:lig|ativ)\\w+|us[ae]r?|entr\\w+|tir\\w+|sai\\w*)(?: (?:o|a|no|do|em))? (?:modo|velocidade) rapid[oa]');
+
 const NUMBERS = { zero: 0, um: 1, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9 };
 // “GPT seis ponto três Astra” → gpt 6.3 astra
 const spoken = (s) => s.split(' ').map(w => NUMBERS[w] ?? w).join(' ').replace(/(\d) ponto (\d)/g, '$1.$2');
@@ -252,6 +272,8 @@ function parse(text, models) {
   const all = plain(text), about = /\b(?:codex|da ia|de ia)\b/.test(all), t = all.replace(PRE, '').replace(POST, '');
   const has = { model: /\bmodelos?\b/.test(t), effort: /\b(?:esforcos?|raciocinio|niveis)\b/.test(t) };
   if (STATUS.some(r => r.test(t)) || (STATUS_BARE.test(t) && (about || has.effort))) return { type: 'status', query: true };
+  const f = FAST.exec(t);
+  if (f) return { type: 'fast', on: !/^(?:des|tir|sai)/.test(f[1]) };
   const l = LIST.exec(t);
   if (l && (l[1] || about || has.effort)) return { type: 'list', query: true, models: has.model || !has.effort, efforts: has.effort || !has.model };
   if (RESET.some(r => r.test(t)) || (about && re(`${BACK}${TO} padrao`).test(t))) return { type: 'reset', model: has.model || !has.effort, effort: has.effort || !has.model };

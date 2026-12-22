@@ -65,7 +65,7 @@ test('o que é pedido sobre o modelo e o que é tarefa', () => {
   for (const [t, e] of [['mude o esforço para muito alto', 'xhigh'], ['use o perfil rápido', 'low'], ['perfil equilibrado', 'medium'], ['use o perfil de raciocínio aprofundado', 'high']]) assert.strictEqual(of(t)?.effort, e, t);
   assert.deepStrictEqual(of('restaure o modelo e o esforço padrão'), { type: 'reset', model: true, effort: true });
   assert.deepStrictEqual(of('volte para o modelo padrão'), { type: 'reset', model: true, effort: false });
-  for (const t of ['use o modelo de contrato que está na pasta', 'qual o modelo desta impressora', 'qual é o modelo', 'liste os modelos', 'mude o modelo do documento para carta', 'ative o modo rápido', 'restaurar o padrão', 'escreva qual modelo estou usando', 'pesquise GPT 6.3 Astra no Google', 'aumente o volume para o máximo', 'abra o ChatGPT']) assert.strictEqual(of(t), null, t);
+  for (const t of ['use o modelo de contrato que está na pasta', 'qual o modelo desta impressora', 'qual é o modelo', 'liste os modelos', 'mude o modelo do documento para carta', 'restaurar o padrão', 'escreva qual modelo estou usando', 'pesquise GPT 6.3 Astra no Google', 'aumente o volume para o máximo', 'abra o ChatGPT']) assert.strictEqual(of(t), null, t);
 });
 
 // ------------------------------------------------------------ numa sessão (aqui, a do Claude)

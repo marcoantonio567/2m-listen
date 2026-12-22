@@ -4,6 +4,7 @@
 // silêncio, contado do fim da fala, até tratar o que foi dito como pedido
 const WAITS = {
   done: 1300,  // a frase parece completa
+  quick: 700,  // modo rápido: “aumente o volume”, “abra o Word” (quick.js): pedido fechado, e desfazer é fácil
   dictate: 2000, // “escreva…”: quem dita pausa mais entre as frases
   more: 3000,  // parou em “abra o…”: ainda deve estar pensando
   talking: 30000, // está falando de novo; só não espera para sempre se houver barulho contínuo

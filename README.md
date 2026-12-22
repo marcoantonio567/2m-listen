@@ -20,7 +20,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - **Modelo e esforço do Codex**: em **⚙**, no botão direito do botão flutuante ou por voz. A lista de modelos e os esforços que cada um aceita vêm do próprio Codex, conforme a sua conta.
   - **Quando vale**: no próximo pedido, sem reiniciar a sessão. O que está em andamento termina como começou. (No Claude, o modelo vale na próxima sessão.)
   - **Perfis**: *rápido* (esforço baixo: responde antes e gasta menos tokens), *equilibrado* (médio) e *raciocínio aprofundado* (alto: pensa mais, demora mais e gasta mais tokens). Só mudam o esforço, não o modelo.
-  - **Padrão**: o modelo que o Codex indicar e esforço baixo. **Restaurar padrão** volta a ele. Se o modelo escolhido sair da sua conta, ou não aceitar o esforço, o app usa o padrão e avisa.
+  - **Padrão**: o modelo que o Codex indicar (no modo rápido, o GPT-6.1 Terra) e esforço baixo. **Restaurar padrão** volta a ele. Se o modelo escolhido sair da sua conta, ou não aceitar o esforço, o app usa o padrão e avisa.
   - **Por voz**: “qual modelo e esforço estou usando?”, “quais modelos estão disponíveis?”, “use o modelo GPT-6.2 Sol com esforço alto”, “use o perfil equilibrado”, “restaure o modelo e o esforço padrão”. Quem responde é o app, sem consultar a IA e sem parar a tarefa.
   - **Solicitado não é confirmado**: o Codex só diz qual modelo respondeu quando troca o que foi pedido, e nunca informa o esforço efetivo. Sem esse aviso, o app mostra “não informado”. “Na sessão” é o que o Codex anotou do pedido, e não prova quem respondeu.
   - O esforço “ultra” fica de fora: ele delega a outros agentes, que agiriam sem passar pelas suas confirmações.
@@ -37,6 +37,13 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Sempre perguntam**: excluir, pagar, comprar, enviar, publicar, instalar, aceitar termos, comandos que apagam ou rodam outros programas, arquivos executáveis e pastas do sistema. Na lista aparecem primeiro, como ação de risco.
   - **Ver e revogar**: botão **⚙** do painel, ou botão direito no botão flutuante → **Permissões liberadas**.
 - **Rapidez**: o assistente lê os botões e campos da janela em uso pela acessibilidade do Windows, faz vários passos por resposta e só usa imagem quando o programa não descreve os próprios controles.
+- **Modo rápido** (⚡): vem ligado. Liga e desliga em **⚙**, no botão direito do botão flutuante ou por voz: “desligue o modo rápido”.
+  - **O simples ele faz sozinho**, sem consultar a IA: “abra a calculadora” (o nome tem de ser exatamente o do programa), “abra o Gmail”, “aumente o volume”, “próxima música”. Se não der certo, a IA assume.
+  - **Termina antes**: quando os passos dão certo e não há o que conferir, a frase final aparece na hora. Depois de uma ação de risco, a IA sempre olha a tela antes de dizer que deu certo.
+  - **Começa a pensar antes**: a IA recebe o pedido assim que ele vira texto, mas nada é feito nem mostrado até o app ter certeza de que você terminou. Se você continuar falando, ela recebe a frase inteira; o que foi adiantado gasta um pouco do limite da conta.
+  - **No Codex**, se você não escolheu um modelo, usa o GPT-6.1 Terra, que a OpenAI descreve como próprio para usar o computador, na faixa rápida dele. Em modelos cuja faixa rápida gasta mais do limite, ela não é usada.
+  - **No Claude**, usa esforço baixo (vale na próxima sessão).
+  - **As confirmações são as mesmas.**
 - **Receitas**: uma tarefa que deu certo é repetida sem consultar o Claude quando você faz o mesmo pedido, com as mesmas confirmações. Se algo na tela estiver diferente, o Claude assume e a receita antiga é descartada.
   Só vira receita o que você disse por inteiro: pedidos que falam de senha ou código, ou que dependem do dia, da conversa ou de conectores, continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
 - **Lembre deste comando**: diga isso depois de uma tarefa que deu certo (ou “…e lembre deste comando” no próprio pedido) e o app guarda a frase, o que foi feito, os parâmetros e as respostas que você deu. Na próxima vez, mesmo em outra sessão, ele não repete as perguntas.
@@ -87,6 +94,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com a IA e as ações.
 - `assistant/codex.js`: traduz o protocolo do Claude Code para o do Codex (`codex app-server`). `assistant/files.js`: arquivos e PowerShell no Codex, no lugar do terminal dele, que fica desligado para que tudo passe pelo `gate.js`.
 - `assistant/models.js`: escolha de modelo e esforço, comandos de voz sobre isso e diagnóstico. `assistant/runs.js`: registro das execuções.
+- `assistant/quick.js`: o que o modo rápido faz sem a IA. `scripts/medir.js`: `npm run medir` cronometra um roteiro fixo com a IA de verdade e uma área de trabalho simulada (nada é clicado; gasta um pouco do limite da conta). `-- --normal` mede sem o modo rápido e `-- --ia claude`, com o Claude.
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
 - `assistant/commands.js`: os comandos lembrados: o que pode ser gravado, quando vale de novo e as frases que os controlam.
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache 2.0), com o idioma fixo em `LANGUAGE`.

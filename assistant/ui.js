@@ -98,7 +98,8 @@ function picks(box, list) {
 }
 async function loadModels() {
   const v = await act('models');
-  $('using').textContent = v.line + (v.swapped ? ' · trocado no último pedido' : '');
+  $('fast').checked = v.fast;
+  $('using').textContent = (v.fast ? '⚡ ' : '') + v.line + (v.swapped ? ' · trocado no último pedido' : '');
   if ($('config').hidden) return;
   const r = v.report, seen = r.none ? 'não informado (nenhum pedido ainda)' : r.confirmed;
   const rows = [['IA', r.ia], ['Solicitado', r.asked], r.later && ['Depois', r.later], ['Padrão', r.standard], v.engine === 'codex' && ['Na sessão', r.session], ['Confirmado', seen, r.fallback], ['Fonte', r.source || 'nenhum evento confirmou'], r.at && ['Pedido de', r.at]].filter(Boolean);
@@ -108,7 +109,7 @@ async function loadModels() {
   picks($('mdl-profiles'), v.profiles.map(p => ({ label: p.label, text: p.ok || !v.at ? p.text : 'Este modelo não aceita este esforço.', on: p.on, off: !p.ok, choose: { effort: p.effort } })));
   picks($('mdl-efforts'), [{ label: `Padrão (${v.standard.effort})`, text: 'O padrão do 2M Listen: em tarefas faladas, a demora pesa mais.', on: !v.choice.effort, choose: { effort: '' } }, ...v.efforts.map(e => ({ label: e.label[0].toUpperCase() + e.label.slice(1), text: e.description, on: v.choice.effort === e.id, choose: { effort: e.id } }))]);
   $('mdl-ultra').textContent = v.ultra;
-  picks($('mdl-models'), [{ label: `Padrão do Codex (${v.standard.model})`, text: 'Acompanha o que o Codex indicar para a sua conta.', on: !v.choice.model, choose: { model: '' } },
+  picks($('mdl-models'), [{ label: `${v.fast ? 'Automático' : 'Padrão do Codex'} (${v.standard.model})`, text: v.fast ? 'O escolhido pelo modo rápido, próprio para usar o computador.' : 'Acompanha o que o Codex indicar para a sua conta.', on: !v.choice.model, choose: { model: '' } },
     ...v.models.map(m => ({ label: m.label, text: m.description + (m.retires ? ` Sai do ar em ${new Date(m.retires).toLocaleDateString('pt-BR')}.` : ''), on: v.choice.model === m.id, choose: { model: m.id } }))]);
   $('mdl-at').textContent = v.at ? `Lista informada pelo Codex em ${when(v.at)}.` : 'A lista de modelos ainda não foi recebida.';
   $('runs').firstElementChild.textContent = `Registro de execuções (${v.runs})`;
@@ -249,6 +250,7 @@ $('btn-cfg').onclick = () => showConfig($('config').hidden);
 $('cfg-back').onclick = () => showConfig(false);
 $('using').onclick = () => showConfig(true);
 $('mdl-refresh').onclick = refreshModels;
+$('fast').onchange = async (e) => tell(await act('fast', e.target.checked));
 $('mdl-reset').onclick = async () => tell(await act('resetModel'));
 $('runs-clear').onclick = async () => tell(await act('clearRuns'));
 $('cmd-all').onclick = async (e) => {

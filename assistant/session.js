@@ -8,6 +8,7 @@ const gate = require('./gate');
 const phrase = require('./phrase');
 const memory = require('./commands');
 const offers = require('./offer');
+const quick = require('./quick');
 const { reason } = require('./pt');
 const { Codex, ARGS: CODEX_ARGS } = require('./codex');
 
@@ -39,6 +40,7 @@ Abri a planilha de vendas de maio.
 Como trabalhar:
 - O pedido chega por reconhecimento de voz e pode ter erros. Interprete pelo contexto; se a dúvida mudar o resultado, ou se o pedido parecer cortado, use perguntar antes de agir, com o que você entendeu e de 2 a 4 opções concretas. Não pergunte o que dá para descobrir olhando a tela. A resposta não substitui a confirmação de ações consequentes.
 - O pedido já vem com a janela em foco e os controles dela, numerados. Use agir e mande numa só chamada todos os passos que já dá para prever; ela devolve a lista de controles atualizada, para você conferir.
+- Se esses passos terminam o pedido e o resultado é certo sem olhar a tela de novo, mande também fim, com a frase final (e a linha [sugestão], se houver): o app a mostra assim que os passos derem certo e você não precisa responder mais nada. Vale para abrir, digitar, preencher, ligar, pesquisar. Em fim, diga só o que os passos fazem, nunca um dado que apenas a tela vai mostrar (o resultado de uma conta, o que a pesquisa achou). Não use fim se ainda falta ler, conferir ou decidir algo, se o pedido é uma pergunta, nem com um passo consequente.
 - Para abrir programa, site, pasta ou arquivo use sempre o passo abrir (nunca o ícone) e, na mesma chamada, siga com os próximos passos: o programa abre com o foco nele, e digitar sem alvo escreve onde está o foco. Exemplo: abrir “Calculadora”, digitar “2+2”, teclas “enter”.
 - alvo é o número do controle na última lista ou, se a tela vai mudar antes, o nome exato que você espera. Só junte passos se o anterior não puder mudar o que você faria depois.
 - A lista já mostra valores, marcações e textos visíveis: não peça imagem para conferir o que ela mostra. Use ver_tela (ou imagem=true) quando a lista não bastar; só depois de uma captura use x e y, nos pixels dela.
@@ -89,7 +91,7 @@ const STEP = {
 };
 const TOOLS = [
   tool('agir', 'Executa os passos em sequência, sem voltar a você entre eles, e devolve os controles da janela em foco. Para no primeiro passo que não der certo e diz qual foi.',
-    { passos: { type: 'array', items: STEP, minItems: 1, maxItems: 30 }, imagem: { type: 'boolean', description: 'só se a lista de controles não bastar para conferir: uma captura no fim deixa a tarefa mais lenta' } }, ['passos']),
+    { passos: { type: 'array', items: STEP, minItems: 1, maxItems: 30 }, imagem: { type: 'boolean', description: 'só se a lista de controles não bastar para conferir: uma captura no fim deixa a tarefa mais lenta' }, fim: { type: 'string', description: 'só se os passos terminam o pedido e não há o que conferir: a frase final para o usuário' } }, ['passos']),
   tool('ver_tela', 'Captura a tela e lista os controles da janela em foco.', { monitor: num('0 = primeiro (padrão)') }, [], true),
   tool('janelas', 'Lista as janelas abertas ou, com id, traz uma para a frente.', { id: num('id da janela') }),
   tool('pedir_permissoes', 'Pede de uma vez ao usuário as permissões de uma tarefa com várias ações de PowerShell, arquivos ou conectores. Valem só para o pedido atual e só para o que foi listado. Ações de risco (excluir, enviar, pagar, instalar…) ainda confirmam na hora.', {
@@ -125,7 +127,7 @@ function describe({ title, process, els, texts, more, complete }) {
 
 // deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt() },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
-//         models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), timings (timings.js), permissions (permissions.js) e commands (commands.js), opcionais }
+//         fast() (modo rápido ligado?), models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), timings (timings.js), permissions (permissions.js) e commands (commands.js), opcionais }
 class Session {
   constructor(deps) {
     this.d = deps;
@@ -148,7 +150,7 @@ class Session {
     this.last = null;        // último pedido, para emendar a continuação dele
     this.stopAt = 0;         // quando foi dito o “para” que já foi atendido
     const waits = { ...phrase.WAITS, ...deps.waits };
-    this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => phrase.waitFor(text, { answering: this.answering }, waits) });
+    this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => (this.fast && !this.answering && quick.parse(text) ? waits.quick : phrase.waitFor(text, { answering: this.answering }, waits)) });
     this.controls = new Map();
     this.els = [];           // últimos controles mostrados ao modelo (os números de “alvo”)
     this.local = false;      // o app está trabalhando no pedido sem o Claude (lendo a tela ou repetindo uma receita)
@@ -157,21 +159,26 @@ class Session {
     this.time = null;        // tempos do pedido atual
     this.trail = null;       // o que foi feito no último pedido, para “lembre deste comando” (só na memória até ele pedir)
     this.choosing = null;    // vendo em que programa o usuário está, para saber qual comando lembrado vale
+    this.tail = '';          // o usuário já viu o resultado (fim), mas a IA ainda não encerrou a resposta: 'on', ou 'cut' se foi mandada parar
+    this.draft = null;       // modo rápido: pedido adiantado à IA enquanto se espera para ver se a pessoa terminou de falar
     this.execs = [];         // Claude: pedidos enviados e ainda sem resultado, na ordem (os do Codex ficam em codex.js)
   }
+  get fast() { return !!this.d.fast?.(); }
+  // o que um pedido adiantado faria aparecer só aparece se ele valer
+  emit(ev) { if (this.draft && !['level', 'hearing', 'partial', 'stopped'].includes(ev.type)) this.draft.events.push(ev); else this.d.emit(ev); }
   cued() { this.cues = [...this.cues, Date.now()].slice(-5); }
   // o som captado em “at” começou junto com um toque? Só serve para não reclamar de um ruído que é nosso: pedido entendido vale sempre
   isCue(at = Date.now()) { return this.cues.some(t => at > t - 300 && at < t + 1000); }
   get active() { return this.state !== 'parada'; }
   set(state) { this.state = state; this.stopping = false; this.emitStatus(); }
-  emitStatus() { this.d.emit({ type: 'status', state: this.state, mic: !!this.mic, micNote: this.micNote || '', stopping: !!this.stopping, approval: this.card, asked: !!this.asked }); }
+  emitStatus() { this.emit({ type: 'status', state: this.state, mic: !!this.mic, micNote: this.micNote || '', stopping: !!this.stopping, approval: this.card, asked: !!this.asked }); }
   // várias confirmações que entram ou saem juntas chegam ao painel de uma vez só
   emitSoon() {
     if (this.soon) return;
     this.soon = true;
     queueMicrotask(() => { this.soon = false; this.emitStatus(); });
   }
-  log(text, kind = 'acao', more) { this.d.emit({ type: 'log', kind, text, ...more }); }
+  log(text, kind = 'acao', more) { this.emit({ type: 'log', kind, text, ...more }); }
 
   // ------------------------------------------------------------ início e fim
   async start({ mic = true } = {}) {
@@ -204,6 +211,7 @@ class Session {
       '--mcp-config', JSON.stringify({ mcpServers: { desktop: { type: 'sdk', name: 'desktop' } } }),
       '--system-prompt', SYSTEM];
     if (this.d.model) args.push('--model', this.d.model);
+    if (this.fast) args.push('--effort', 'low');
     return args;
   }
   spawnAI(run) {
@@ -240,6 +248,7 @@ class Session {
 
   stop(reason = '') {
     if (!this.active) return;
+    this.discard(); this.tail = '';
     this.timeEnd('encerrado');
     if (this.trail?.save) this.unsaved({ ...this.trail, status: 'cancelado' });
     this.rec = null; this.trail = null; this.choosing = null; this.local = false; this.notes = []; this.forget();
@@ -262,7 +271,7 @@ class Session {
     this.desk = this.proc = this.link = this.shots = null;
     this.d.overlay.passThrough(false);
     this.set('parada');
-    this.d.emit({ type: 'stopped', reason });
+    this.emit({ type: 'stopped', reason });
   }
 
   touch() {
@@ -277,8 +286,8 @@ class Session {
   setMic(on, local = true) {
     clearTimeout(this.unheard);
     this.micNote = '';
-    this.speech.clear();
-    if (!on) { const m = this.mic; this.mic = null; this.d.emit({ type: 'level', v: 0 }); this.d.emit({ type: 'hearing', on: false }); if (m) m.kill(); this.d.emit({ type: 'partial', text: '' }); this.emitStatus(); return; }
+    this.speech.clear(); this.discard();
+    if (!on) { const m = this.mic; this.mic = null; this.emit({ type: 'level', v: 0 }); this.emit({ type: 'hearing', on: false }); if (m) m.kill(); this.emit({ type: 'partial', text: '' }); this.emitStatus(); return; }
     if (this.mic || !this.exe || !this.run) return;
     this.micFailed = false;
     this.micNote = 'Preparando o microfone…';
@@ -287,7 +296,7 @@ class Session {
       onExit: () => {
         if (this.mic !== mic) return; // foi o usuário que desligou
         this.setMic(false);
-        if (!this.micFailed) this.d.emit({ type: 'micError', code: 'outro', text: 'A escuta parou sem aviso. Clique no microfone para ligar de novo.' });
+        if (!this.micFailed) this.emit({ type: 'micError', code: 'outro', text: 'A escuta parou sem aviso. Clique no microfone para ligar de novo.' });
       },
     };
     const mic = this.mic = local ? helper.startLocalSpeech(this.exe, this.d.voiceDir, handlers) : helper.start(this.exe, 'speech', handlers);
@@ -296,9 +305,9 @@ class Session {
   }
   onSpeech(e) {
     if (e.ev === 'preparing' || e.ev === 'listening') { this.micNote = e.text || ''; this.touch(); return this.emitStatus(); }
-    if (e.ev === 'hearing') { this.speech.hearing(e.on); return this.d.emit({ type: 'hearing', on: e.on }); }
+    if (e.ev === 'hearing') { this.speech.hearing(e.on); return this.emit({ type: 'hearing', on: e.on }); }
     if (e.ev === 'nothing') return this.speech.settle();
-    if (e.ev === 'stop') { if (this.state === 'trabalhando' && this.ask?.kind !== 'fala') this.halt(e); return; }
+    if (e.ev === 'stop') { if (this.state === 'trabalhando' && !this.draft && this.ask?.kind !== 'fala') this.halt(e); return; }
     if (e.ev === 'error' && e.code === 'modelo') {
       this.log(`O reconhecimento de voz local não abriu (${reason(e.message, t => t)}). Usando o do Windows, que precisa de internet e envia o áudio à Microsoft.`, 'aviso');
       this.setMic(false);
@@ -310,9 +319,9 @@ class Session {
         privacidade: 'O “Reconhecimento de fala online” do Windows está desligado. Ligue-o nas configurações e clique no microfone de novo.',
         microfone: 'O Windows negou o acesso ao microfone. Libere-o para aplicativos da área de trabalho.',
       }[e.code] || 'Não consegui ouvir: ' + e.message;
-      return this.d.emit({ type: 'micError', code: e.code, text: msg });
+      return this.emit({ type: 'micError', code: e.code, text: msg });
     }
-    if (e.ev === 'level') return this.d.emit({ type: 'level', v: e.v });
+    if (e.ev === 'level') return this.emit({ type: 'level', v: e.v });
     if (e.ev === 'state') return this.onHearing(e.state);
     if (e.ev === 'problem') {
       const text = { Mute: 'O microfone está mudo ou sem sinal.', TooQuiet: 'O som está muito baixo. Fale mais perto do microfone.', TooNoisy: 'Há muito ruído no microfone.' }[e.problem];
@@ -321,7 +330,7 @@ class Session {
     }
     if (['partial', 'final', 'rejected'].includes(e.ev)) clearTimeout(this.unheard);
     if (e.ev === 'rejected') { if (this.speech.text) this.speech.settle(); else if (!this.isCue(e.at)) this.hint('Ouvi, mas não entendi. Repita, por favor.'); return; }
-    if (e.ev === 'partial') { this.speech.hearing(true); return this.d.emit({ type: 'partial', text: phrase.join(this.speech.text, e.text) }); }
+    if (e.ev === 'partial') { this.speech.hearing(true); return this.emit({ type: 'partial', text: phrase.join(this.speech.text, e.text) }); }
     if (e.ev !== 'final') return;
     // o fim do “pare” que já foi atendido, às vezes entendido como outra coisa
     if (e.at && Math.abs(e.at - this.stopAt) < 700 && e.text.trim().split(/\s+/).length < 3 && !gate.stopThen(e.text)) return;
@@ -337,7 +346,8 @@ class Session {
     const again = this.speech.text && e.text && phrase.judge(this.speech.text) !== 'ok' && phrase.complete(this.speech.text, e.text) === e.text.trim();
     if (again) this.speech.clear();
     this.speech.push(rest || e.text, e.end, e.whole);
-    this.d.emit({ type: 'partial', text: this.speech.text + '…' });
+    this.early(e.end);
+    this.emit({ type: 'partial', text: this.speech.text + '…' });
   }
   // o próximo pedido não tem a ver com o que foi dito até aqui
   fresh() { this.whole = ''; if (this.mic?.local) this.mic.send({ op: 'fresh' }); }
@@ -350,22 +360,60 @@ class Session {
       if (i >= 0) return this.answerAsk(this.ask.id, { option: i });
     }
     const pending = this.speech.text;
+    this.discard();
     // parado, no meio de “escreva… para… o Arthur”: só cancela se nada vier depois
     if (this.state !== 'trabalhando' && pending && /^\s*para\W*$/i.test(e.text)) { this.speech.push(e.text, e.end); this.maybeStop = this.speech.text; return; }
     this.stopAt = e.at || 0; this.choosing = null;
-    this.speech.clear(); this.fresh(); this.d.emit({ type: 'partial', text: '' });
+    this.speech.clear(); this.fresh(); this.emit({ type: 'partial', text: '' });
     if (this.state === 'trabalhando') return this.interrupt(); // fecha a janelinha também
     if (this.ask) return this.answerAsk(this.ask.id, null);
     if (this.offer?.open) return this.decline(e.text);
-    if (pending) { this.d.emit({ type: 'cancelled' }); this.log(`Cancelado: “${pending}”`); }
+    if (pending) { this.emit({ type: 'cancelled' }); this.log(`Cancelado: “${pending}”`); }
+  }
+
+  // ------------------------------------------------------------ modo rápido: adiantar o pedido
+  // O texto fica pronto antes de se saber se a pessoa terminou de falar. A IA já começa a pensar, mas nada é feito nem aparece até a espera acabar.
+  // Se vier mais fala, o adiantado é descartado e a IA recebe a frase inteira.
+  early(end) {
+    const text = this.speech.text, d = this.draft;
+    if (d?.text === text) return;
+    this.discard();
+    // só o que iria direto para a IA: perguntas, comandos do app e o que ele faz sozinho seguem o caminho de sempre
+    if (!this.fast || !end || this.state !== 'pronta' || this.answering || this.interrupting || this.choosing || this.approvals.length || phrase.judge(text) !== 'ok') return;
+    const { commands, models, recipes } = this.d;
+    if (commands?.match(text).length || commands?.command(text) || models?.command(text) || recipes?.find(text) || quick.parse(text)) return;
+    this.draft = { text, events: [], trail: this.trail, last: this.last };
+    this.draft.ready = new Promise(resolve => { this.draft.release = resolve; });
+    this.say(text, Date.now() - end, { early: true });
+  }
+  // a frase era aquela mesma: mostra o que estava guardado e libera as ações
+  commit() {
+    const d = this.draft;
+    this.draft = null; this.fresh();
+    for (const ev of d.events) this.d.emit(ev);
+    d.release();
+  }
+  discard() {
+    const d = this.draft;
+    if (!d) return;
+    const working = this.state === 'trabalhando', reached = working && !this.local;
+    this.draft = null; // antes: o que vier daqui em diante aparece
+    this.turn++; this.rec = null; this.time = null; this.local = false; this.asked = this.closed = false;
+    this.forget(); this.withdraw();
+    this.trail = d.trail; this.last = d.last;
+    if (reached) { this.cut(); this.notes = [...this.notes, 'O pedido anterior chegou a você cortado e nada dele foi feito: ignore-o. Vale o que vem agora.'].slice(-5); }
+    d.release();
+    if (this.active) this.set('pronta');
   }
 
   // a pessoa terminou de falar
   heardAll(text, end) {
-    this.d.emit({ type: 'partial', text: '' });
+    this.emit({ type: 'partial', text: '' });
+    if (this.draft?.text === text) return this.commit();
+    this.discard();
     if (!['pronta', 'trabalhando'].includes(this.state)) return;
     if (this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, end ? Date.now() - end : null)) return this.fresh();
-    if (this.maybeStop === text) { this.maybeStop = ''; this.fresh(); this.d.emit({ type: 'cancelled' }); return this.log(`Cancelado: “${text}”`); }
+    if (this.maybeStop === text) { this.maybeStop = ''; this.fresh(); this.emit({ type: 'cancelled' }); return this.log(`Cancelado: “${text}”`); }
     if (this.approvals.length) return this.log('Para confirmar, use os botões. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
     const kind = this.d.commands?.match(text).length ? 'ok' : phrase.judge(text, { answering: this.answering }); // “relatório” sozinho pode ser o nome de um comando
     if (kind === 'ruido') { if (!this.ask) this.fresh(); return this.log(`Ignorei “${text}”: não parece um pedido.`); }
@@ -397,7 +445,7 @@ class Session {
     this.ask = { ...ask, id: ++this.rid, ms };
     this.touch(); this.touchAsk(this.ask.id);
     const { id, kind, heard, question, options } = this.ask;
-    this.d.emit({ type: 'ask', ask: { id, kind, heard, question, options: options.map(o => o.label) } });
+    this.emit({ type: 'ask', ask: { id, kind, heard, question, options: options.map(o => o.label) } });
   }
   // o usuário está escrevendo na janelinha: ela não some
   touchAsk(id) {
@@ -410,7 +458,7 @@ class Session {
     const a = this.ask;
     if (!a) return;
     this.ask = null; clearTimeout(a.timer); this.fresh();
-    this.d.emit({ type: 'ask', ask: null });
+    this.emit({ type: 'ask', ask: null });
     if (a.resolve) a.resolve(answer);
   }
   // choice: { option: índice }, { text: o que ele escreveu ou falou } ou null = cancelar
@@ -421,12 +469,12 @@ class Session {
     if (a.kind === 'fala') {
       this.closeAsk();
       if (text) return this.say(text);
-      this.d.emit({ type: 'cancelled' });
+      this.emit({ type: 'cancelled' });
       return this.log(`Cancelado: “${a.heard}”`);
     }
     if (a.kind === 'comando') {
       this.touch(); this.closeAsk();
-      if (!text) { this.d.emit({ type: 'cancelled' }); return this.log('Cancelado; nada mudou.'); }
+      if (!text) { this.emit({ type: 'cancelled' }); return this.log('Cancelado; nada mudou.'); }
       const i = choice.option >= 0 && a.options[choice.option] ? choice.option : phrase.pick(text, a.options);
       return i >= 0 ? a.options[i].run() : this.say(text); // disse outra coisa: é um pedido novo
     }
@@ -452,9 +500,9 @@ class Session {
 
   // o Windows percebeu fala: se não vier texto nenhum, avisa em vez de parecer surdo
   onHearing(state) {
-    if (state === 'SpeechDetected') { this.heard = !this.isCue(); this.d.emit({ type: 'hearing', on: true }); }
+    if (state === 'SpeechDetected') { this.heard = !this.isCue(); this.emit({ type: 'hearing', on: true }); }
     if (state !== 'SoundEnded' && state !== 'Idle') return;
-    this.d.emit({ type: 'hearing', on: false });
+    this.emit({ type: 'hearing', on: false });
     if (!this.heard) return;
     this.heard = false;
     clearTimeout(this.unheard);
@@ -472,8 +520,9 @@ class Session {
   // voiceMs: quanto tempo passou do fim da fala até o texto chegar aqui
   // memo: o comando lembrado que vale para este pedido, se já se sabe qual; save: lembrar dele quando terminar
   // accepted: o que o usuário disse para aceitar a sugestão; aí text é a própria sugestão, escrita pela IA
-  async say(text, voiceMs = null, { memo, save = false, accepted = '' } = {}) {
+  async say(text, voiceMs = null, { memo, save = false, accepted = '', early = false } = {}) {
     text = String(text || '').trim();
+    if (!early) this.discard();
     if (!text || !['pronta', 'trabalhando'].includes(this.state)) return;
     this.choosing = null;
     const about = memo === undefined && (this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, voiceMs));
@@ -494,9 +543,10 @@ class Session {
     // a frase é um atalho (“relatório”): o que segue para a receita e para a IA é o que ela quer dizer
     const said = text;
     if (memo?.exact) text = memo.list[0].pedido;
-    this.speech.clear(); this.fresh(); this.maybeStop = '';
+    if (!early) { this.speech.clear(); this.fresh(); }
+    this.maybeStop = '';
     this.last = { text, at: Date.now() };
-    if (this.state === 'trabalhando') this.interrupt(true);
+    if (this.state === 'trabalhando') this.interrupt(true); else if (this.tail === 'on') this.cut();
     this.touch();
     this.log(accepted || said, 'usuario');
     this.forget();
@@ -510,19 +560,23 @@ class Session {
     this.local = true;
     this.pending = text;
     this.set('trabalhando');
-    if (this.d.timings) this.time = this.d.timings.begin({ modelo: this.d.engine === 'codex' ? this.d.models?.next().model || 'codex' : this.d.model || '', receita: false, voz: voiceMs });
+    if (this.d.timings) this.time = this.d.timings.begin({ modelo: this.d.engine === 'codex' ? this.d.models?.next().model || 'codex' : this.d.model || '', receita: false, voz: voiceMs, ...(this.fast ? { rapido: true } : {}) });
 
     // em outro programa que o da outra vez, a receita não serve (nem deve ser descartada por isso)
     let recipe = answering || accepted || this.interrupting || memo?.where ? null : this.d.recipes?.find(text);
     // pediu a mesma coisa logo depois de uma repetição: ela não deve ter resolvido (só teclas, como o volume, é normal repetir)
     if (recipe && !recipe.passos.every(p => p.acao === 'teclas') && this.repeated && this.repeated.recipe === recipe && Date.now() - this.repeated.at < 60000) { this.d.recipes.drop(recipe); recipe = null; }
-    let before = '';
-    if (recipe) {
-      const r = await this.replay(recipe);
+    let before = '', own = null;
+    if (!recipe && this.fast && !early && !depends && !this.interrupting && !memo) {
+      own = await this.simple(text);
       if (turn !== this.turn || !this.run) return;
-      if (r.ok) return this.replayed(text, recipe);
-      this.d.recipes.drop(recipe);
-      this.log('A tela não está como da outra vez. Continuando com o ' + this.ai + '.', 'aviso');
+    }
+    if (recipe || own) {
+      const r = await this.replay(recipe || own);
+      if (turn !== this.turn || !this.run) return;
+      if (r.ok) return this.replayed(text, recipe, own?.fim);
+      if (recipe) this.d.recipes.drop(recipe);
+      this.log((recipe ? 'A tela não está como da outra vez.' : 'Não deu para fazer isto direto.') + ' Continuando com o ' + this.ai + '.', 'aviso');
       before = `[O app tentou repetir este pedido sozinho. Já fez: ${r.done.join('; ') || 'nada'}. Parou em: ${r.error} Continue daqui, sem refazer o que já foi feito.]\n`;
     }
     let seen = [];
@@ -549,7 +603,7 @@ class Session {
     this.log(text, 'usuario');
     const r = models.run(c, engine === 'codex' ? 'codex' : 'claude');
     if (r.options) this.openAsk({ kind: 'fala', heard: text, question: r.question, options: r.options }, ASK_MS);
-    else this.d.emit({ type: 'reply', text: r.text });
+    else this.emit({ type: 'reply', text: r.text });
     return true;
   }
 
@@ -565,7 +619,7 @@ class Session {
   withdraw() {
     if (!this.offer) return;
     clearTimeout(this.offer.timer); this.offer = null;
-    this.d.emit({ type: 'offerOver' });
+    this.emit({ type: 'offerOver' });
   }
   decline(said = '') {
     if (!this.offer?.open) return;
@@ -607,14 +661,14 @@ class Session {
       if (!commands.size) this.tell(commands.describeAll());
       else this.choose(text, `Esquecer ${commands.size === 1 ? 'o único comando lembrado' : `os ${commands.size} comandos lembrados`}?`, [{ label: 'Esquecer tudo', run: () => this.tell(commands.clear().text) }, { label: 'Manter', run: () => this.tell('Mantive os comandos.') }]);
     } else {
-      const run = { forget: h => commands.forget(h.id), edit: h => commands.edit(h.id, c.change), swap: h => commands.swap(h, c.from, c.to), open: (h) => { this.d.emit({ type: 'config', command: h.id }); return { text: `Abri “${h.frase}” em ⚙ para você editar.` }; } }[c.type];
+      const run = { forget: h => commands.forget(h.id), edit: h => commands.edit(h.id, c.change), swap: h => commands.swap(h, c.from, c.to), open: (h) => { this.emit({ type: 'config', command: h.id }); return { text: `Abri “${h.frase}” em ⚙ para você editar.` }; } }[c.type];
       if (!c.hits.length) this.tell(`Não lembro de um comando “${c.name}”.`);
       else if (c.hits.length === 1) this.tell(run(c.hits[0]).text);
       else this.choose(text, 'Qual destes comandos?', c.hits.slice(0, 5).map(h => ({ label: h.frase + (h.contexto ? ` (no ${memory.appName(h.contexto)})` : ''), run: () => this.tell(run(h).text) })));
     }
     return true;
   }
-  tell(text) { this.d.emit({ type: 'reply', text }); }
+  tell(text) { this.emit({ type: 'reply', text }); }
   // options: [{ label, run }]
   choose(heard, question, options) { this.openAsk({ kind: 'comando', heard, question, options: options.map(o => ({ text: o.label, ...o })) }, ASK_MS); }
 
@@ -691,22 +745,29 @@ class Session {
   // o que foi feito, para poder ser lembrado
   did(act, risco = false, use = '') { if (act && this.trail) this.trail.acts.push({ ...act, risco, use }); }
 
+  // modo rápido: o que o app faz sem a IA (quick.js), ou null. Um programa só é aberto assim se o nome for exatamente o dele
+  async simple(text) {
+    const q = quick.parse(text);
+    if (!q?.open) return q;
+    try { const t = await this.d.resolve(q.open); return t.exact ? { ...q, fim: `${t.label} está na tela.` } : null; } catch { return null; }
+  }
+
   // repete uma receita: cada passo confere o alvo e pede as mesmas confirmações de sempre
   async replay(recipe) {
     if (this.time) this.time.row.receita = true;
-    this.log('Repetindo uma tarefa que já deu certo');
+    if (!recipe.fim) this.log('Repetindo uma tarefa que já deu certo');
     const done = [];
     const r = await this.exclusive(check => this.steps(recipe.passos, check, done));
     return r.error ? { ok: false, done, error: r.error.message } : { ok: true };
   }
-  replayed(text, recipe) {
+  // fim: a frase final, se foi algo que o app sabe fazer; sem ela, era uma receita
+  replayed(text, recipe, fim) {
     this.local = false;
-    this.d.recipes.used(recipe);
-    this.repeated = { recipe, at: Date.now() };
+    if (recipe) { this.d.recipes.used(recipe); this.repeated = { recipe, at: Date.now() }; }
     this.notes = [...this.notes, `Desde a sua última resposta, o app atendeu sozinho ao pedido “${text}”.`].slice(-5);
     this.touch();
     this.timeEnd('ok');
-    this.d.emit({ type: 'reply', text: `Pronto, fiz como da outra vez: “${text.replace(/[\s.!]+$/, '')}”.` });
+    this.emit({ type: 'reply', text: fim || `Pronto, fiz como da outra vez: “${text.replace(/[\s.!]+$/, '')}”.` });
     if (!this.sent) this.set('pronta');
     this.ended('ok');
   }
@@ -726,12 +787,22 @@ class Session {
       this.local = false;
       this.notes = [...this.notes, `O usuário pediu “${this.pending}” e interrompeu antes de você receber; parte pode ter sido feita.`].slice(-5);
       if (silent) return;
-      this.d.emit({ type: 'interrupted' });
+      this.emit({ type: 'interrupted' });
       this.log('Interrompido.', 'aviso');
       if (!this.sent) return this.set('pronta');
       this.stopping = true; // o turno anterior, já interrompido, ainda não terminou
       return this.emitStatus();
     }
+    this.halted();
+    if (silent) return;
+    this.emit({ type: 'interrupted' });
+    this.stopping = true; // o botão mostra na hora que o pedido foi recebido
+    this.emitStatus();
+    this.log('Interrompido.', 'aviso');
+  }
+  // manda parar uma resposta que não interessa mais, sem dizer nada ao usuário: o que ela ainda trouxer é ignorado
+  cut() { this.tail = 'cut'; this.halted(); }
+  halted() {
     // até o Claude confirmar, qualquer pedido que chegar ainda é do turno interrompido
     this.interrupting = (this.interrupting || 0) + 1;
     for (const r of this.execs) r.stopped = true;
@@ -741,11 +812,6 @@ class Session {
       settled();
       if (this.run === run && this.state === 'trabalhando') this.stop('O assistente não respondeu ao pedido de parar; a sessão foi encerrada.');
     });
-    if (silent) return;
-    this.d.emit({ type: 'interrupted' });
-    this.stopping = true; // o botão mostra na hora que o pedido foi recebido
-    this.emitStatus();
-    this.log('Interrompido.', 'aviso');
   }
 
   write(o) { if (this.link) this.link.write(o); else if (this.proc) this.proc.stdin.write(JSON.stringify(o) + '\n'); }
@@ -776,14 +842,8 @@ class Session {
       const model = m.message.model; // o que a API diz que respondeu; “<synthetic>” é aviso do próprio CLI
       if (this.execs[0] && model && model !== '<synthetic>') this.execs[0].effective = { model, source: 'assistant.message.model' };
       for (const b of m.message.content || []) {
-        if (b.type === 'text' && b.text.trim()) {
-          const { text, offer } = offers.split(b.text);
-          this.asked = !offer && /\?["”»)]*\s*$/.test(text);
-          if (offer || this.asked) this.withdraw(); // o “sim” é para a última pergunta feita
-          if (offer && !this.interrupting) this.suggest(offer); // a de um pedido interrompido não vale
-          if (this.trail) this.trail.question = text.slice(-300);
-          if (text) this.d.emit({ type: 'reply', text, ...(offer && this.offer ? { offer: true } : {}) });
-        }
+        if (this.tail) continue; // o resultado já foi mostrado
+        if (b.type === 'text' && b.text.trim()) this.told(b.text);
         if (b.type === 'tool_use') this.uses.set(b.id, { name: b.name, input: b.input });
         // o que passou por outra ferramenta (conector, arquivo, PowerShell) não dá para repetir como receita
         if (b.type === 'tool_use' && this.rec && !/^(mcp__desktop__|ToolSearch$)/.test(b.name)) this.rec.ok = false;
@@ -795,20 +855,43 @@ class Session {
       const run = this.execs.shift();
       if (run) this.d.models.end(run, run.stopped ? 'interrompido' : m.is_error ? 'erro' : 'ok');
       this.sent = Math.max(0, (this.sent || 1) - 1);
+      const tail = this.tail; this.tail = '';
+      if (tail === 'on') return this.touch(); // o pedido já tinha terminado para o usuário (conclude)
       // m.result só traz erro de verdade; interrupção pedida pelo usuário não é erro
       if (m.is_error && m.result) this.log(this.d.engine === 'codex' ? m.result : `O Claude não conseguiu concluir: ${reason(m.result)}`, 'erro');
       this.touch();
       if (this.sent || this.local) return; // já há outro pedido em andamento
-      this.forget();
-      const rec = this.rec;
-      this.rec = null;
-      if (rec && rec.ok && rec.steps.length && !m.is_error && !this.asked && !memory.secret(rec.text)) this.d.recipes.save(rec.text, rec.steps);
-      this.timeEnd(m.is_error ? 'erro' : 'ok');
-      if (m.is_error && m.result) this.d.emit({ type: 'failed' });
-      if (m.is_error) this.withdraw(); else if (this.offer) this.openOffer();
-      this.set('pronta');
-      this.ended(m.is_error ? 'erro' : this.asked ? 'pergunta' : 'ok');
+      if (tail && this.state === 'pronta') return; // era o adiantado que foi descartado
+      if (m.is_error && m.result) this.emit({ type: 'failed' });
+      this.finished(m.is_error);
     }
+  }
+  // o pedido terminou para o usuário
+  finished(error) {
+    this.forget();
+    const rec = this.rec;
+    this.rec = null;
+    if (rec && rec.ok && rec.steps.length && !error && !this.asked && !memory.secret(rec.text)) this.d.recipes.save(rec.text, rec.steps);
+    this.timeEnd(error ? 'erro' : 'ok');
+    if (error) this.withdraw(); else if (this.offer) this.openOffer();
+    this.set('pronta');
+    this.ended(error ? 'erro' : this.asked ? 'pergunta' : 'ok');
+  }
+  // o que a IA disse ao usuário: resultado, pergunta ou sugestão
+  told(said) {
+    const { text, offer } = offers.split(said);
+    this.asked = !offer && /\?["”»)]*\s*$/.test(text);
+    if (offer || this.asked) this.withdraw(); // o “sim” é para a última pergunta feita
+    if (offer && !this.interrupting) this.suggest(offer); // a de um pedido interrompido não vale
+    if (this.trail) this.trail.question = text.slice(-300);
+    if (text) this.emit({ type: 'reply', text, ...(offer && this.offer ? { offer: true } : {}) });
+  }
+  // Os passos deram certo e a frase final veio junto com eles: o usuário não espera a IA responder só para repeti-la.
+  // Daí até o próximo pedido, nenhuma ação dela passa.
+  conclude(fim) {
+    this.told(fim);
+    this.closed = true; this.tail = 'on';
+    this.finished(false);
   }
 
   async onControl(id, q) {
@@ -820,6 +903,7 @@ class Session {
       return answer(await this.runTool(msg.params.name, msg.params.arguments || {}));
     }
     if (q.subtype === 'can_use_tool') {
+      if (this.draft) await this.draft.ready;
       if (this.interrupting) return this.reply(id, { behavior: 'deny', message: 'Interrompido pelo usuário.' });
       if (this.closed) return this.reply(id, { behavior: 'deny', message: UNANSWERED });
       const item = this.needs(q.tool_name, q.input);
@@ -915,10 +999,13 @@ class Session {
   // ------------------------------------------------------------ ferramentas de desktop (uma de cada vez)
   async runTool(name, args) {
     const fail = (text) => { if (this.rec) this.rec.ok = false; return { content: [{ type: 'text', text }], isError: true }; };
+    if (this.draft) await this.draft.ready; // pedido adiantado: nada é feito antes de a pessoa terminar de falar
     if (this.interrupting) return fail('Interrompido pelo usuário.');
     if (this.closed) return fail(UNANSWERED);
     const r = await this.exclusive(check => this.desktop(name, args, check));
-    return r.error ? fail(r.error.message) : { content: r.value };
+    if (r.error) return fail(r.error.message);
+    if (r.value.fim) this.conclude(r.value.fim);
+    return { content: r.value };
   }
   // devolve { value } ou { error }; nunca rejeita
   exclusive(fn) {
@@ -941,6 +1028,7 @@ class Session {
   async confirm(rule, a, check, el = {}, act = null) {
     const item = this.stepItem(rule, a, act);
     if (!item) return false;
+    this.risked = true;
     const mark = (i) => `${i.title}\n${i.detail}\n${i.note || ''}`;
     const risky = () => { if (!item.key) this.did(act, true); };
     // já respondido junto com um passo anterior desta sequência, e continua sendo a mesma ação na mesma janela
@@ -1052,6 +1140,7 @@ class Session {
     this.ahead = null;
     for (const [i, p] of list.entries()) {
       this.now = { p, rest: list.slice(i + 1) };
+      if (this.time) this.time.row.passos++;
       try { await this.step(p, i > 0, i < list.length - 1, check); } catch (e) {
         if (!(e instanceof Stop)) e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message}`;
         throw e;
@@ -1071,11 +1160,11 @@ class Session {
     const quiet = { quiet: true, more };
 
     if (acao === 'abrir') {
-      const process = await this.desktop('abrir', { alvo: nome, ...flags }, check, { ...quiet, process: p.processo });
+      const process = await this.desktop('abrir', { alvo: nome, ...flags }, check, { ...quiet, process: p.processo, sure: p.certo === true });
       return keep({ nome, processo: process });
     }
     if (acao === 'teclas' || (acao === 'digitar' && alvo == null)) {
-      const at = await this.desktop(acao, a, check, { ...quiet, follows, focus: foco });
+      const at = await this.desktop(acao, a, check, { ...quiet, follows, focus: foco, fast: acao === 'teclas' && more && MEDIA.test(gate.normKeys(a.teclas)) }); // entre um toque de volume e outro não há o que esperar
       const focus = { processo: at.process, nome: at.name, tipo: at.type };
       // escrever num campo que já tinha texto depende do que estava lá
       if (acao === 'digitar' && this.valueOf(at)) once();
@@ -1142,13 +1231,16 @@ class Session {
 
     if (name === 'agir') {
       const done = [], was = JSON.stringify(this.els);
-      this.moved = false;
+      this.moved = this.risked = false;
       try { await this.steps(a.passos || [], check, done); } catch (e) {
         if (e instanceof Stop) throw e;
         if (this.rec) this.rec.ok = false;
         // o modelo recebe o que falhou já com a tela atual, para corrigir sem outra consulta
         return [{ type: 'text', text: `${e.message}\nFeitos antes: ${done.join('; ') || 'nenhum'}. Os seguintes não foram executados.` }, ...await this.look()];
       }
+      // o que pediu confirmação sempre é conferido na tela; e, se nada mudou, “fim” estaria errado (só o volume não aparece aqui)
+      const media = (a.passos || []).every(p => p.acao === 'teclas' && MEDIA.test(gate.normKeys(p.teclas)));
+      if (this.fast && String(a.fim || '').trim() && !this.risked && (this.moved || media)) return Object.assign([{ type: 'text', text: 'Feito. O app já mostrou a frase final ao usuário: encerre sem escrever mais nada.' }], { fim: String(a.fim).trim() });
       const now = await this.look(1200, a.imagem === true);
       const idle = !this.moved && JSON.stringify(this.els) === was;
       return [{ type: 'text', text: idle ? 'Feito, mas nada mudou na tela nem nos controles.' : 'Feito.' }, ...now];
@@ -1253,8 +1345,9 @@ class Session {
       await before();
       await target.open();
       // com passos a seguir, eles só podem agir na janela nova: espera mais por ela e, se não vier, para
-      const now = await this.appeared(was, target.web, opt.more ? 8000 : 1800, check);
-      if (!now && (opt.more || opt.process)) throw new Error(`${target.label} ainda não apareceu na frente (ou já estava aberto). Confira a tela antes de seguir.`);
+      const now = await this.appeared(was, target.web, opt.more ? 8000 : opt.sure ? 3000 : 1800, check);
+      if (!now && opt.sure && same(was.title).includes(same(target.label))) return ''; // já era a janela em uso
+      if (!now && (opt.more || opt.process || opt.sure)) throw new Error(`${target.label} ainda não apareceu na frente (ou já estava aberto). Confira a tela antes de seguir.`);
       if (opt.process && now.process !== opt.process) throw new Error(`Abriu outra janela no lugar de ${target.label}.`);
       this.opening = Date.now() + 6000; // o conteúdo ainda pode estar carregando: find() espera mais
       return after(now ? 1800 : 1, 200, now ? now.process : '');

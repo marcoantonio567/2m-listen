@@ -13,14 +13,14 @@ const groups = new Map();
 for (const line of text.split('\n')) {
   let r; try { r = JSON.parse(line); } catch { continue; }
   if (r.fim !== 'ok') continue; // interrompidos e com erro não representam a velocidade
-  const day = new Date(r.em).toLocaleDateString('pt-BR'), key = `${day}  ${r.receita ? 'receita' : r.modelo || 'padrão'}`;
+  const day = new Date(r.em).toLocaleDateString('pt-BR'), key = `${day}  ${r.receita ? 'sem IA' : r.modelo || 'padrão'}${r.rapido ? ' ⚡' : ''}`;
   if (!groups.has(key)) groups.set(key, []);
   groups.get(key).push(r);
 }
 const cols = ['pedidos', 'voz', 'total', 'idas', ...STAGES];
-console.log('Medianas em segundos (idas = respostas do modelo por pedido). As etapas podem se sobrepor.\n');
-console.log(['dia e modo'.padEnd(24), ...cols.map(c => c.padStart(c.length + 2))].join(''));
+console.log('Medianas em segundos (idas = respostas do modelo por pedido; ⚡ = modo rápido). As etapas podem se sobrepor.\n');
+console.log(['dia e modo'.padEnd(34), ...cols.map(c => c.padStart(c.length + 2))].join(''));
 for (const [key, rows] of [...groups].slice(-30)) {
   const cell = { pedidos: rows.length, idas: median(rows.map(r => r.idas)) };
-  console.log([key.padEnd(24), ...cols.map(c => String(cell[c] ?? sec(median(rows.map(r => r[c])))).padStart(c.length + 2))].join(''));
+  console.log([key.padEnd(34), ...cols.map(c => String(cell[c] ?? sec(median(rows.map(r => r[c])))).padStart(c.length + 2))].join(''));
 }

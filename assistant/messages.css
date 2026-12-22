@@ -15,3 +15,5 @@ button { font: inherit; color: #b4bac3; background: none; border: 0; border-radi
 button:hover { color: #fff; background: #333a45; }
 .close { width: 26px; height: 26px; padding: 0; font-size: 18px; line-height: 1; }
 .more { grid-column: 1; justify-self: start; margin: 4px 0 0 -8px; padding: 2px 8px; color: #f0a37a; }
+.go { grid-column: 1; justify-self: start; margin: 6px 0 4px; padding: 5px 14px; color: #1a120c; background: #e0895a; font-weight: 600; }
+.go:hover { color: #1a120c; background: #f0a37a; }

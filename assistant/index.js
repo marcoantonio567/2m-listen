@@ -13,10 +13,12 @@ const { Timings } = require('./timings');
 const { Permissions } = require('./permissions');
 const { Models } = require('./models');
 const { Runs } = require('./runs');
+const { Updater } = require('./update');
 const { fetchModels } = require('./codex');
 const { exact } = require('./quick');
 const { execFile, spawn } = require('child_process');
 
+const ROOT = path.join(__dirname, '..');
 const STOP_KEY = 'Control+Alt+P';
 const ENGINES = { claude: 'Claude', codex: 'Codex' };
 const MODELS = [['sonnet', 'Sonnet (mais rápido)'], ['opus', 'Opus (mais capaz)'], ['haiku', 'Haiku (mais leve)'], ['', 'Padrão da conta']];
@@ -52,7 +54,7 @@ function layout() {
   });
   placeAsk(); placeMessages();
 }
-function setOpen(v) { open = v; if (open) messages.clear(); layout(); send({ type: 'open', open }); }
+function setOpen(v) { open = v; if (open) messages.clear(); layout(); send({ type: 'open', open }); showUpdate(); }
 function setFocusable(v) {
   if (!overlay || overlay.isDestroyed()) return;
   overlay.setFocusable(v);
@@ -111,7 +113,7 @@ const messages = new Messages(() => {
   }
   sendMessages();
 });
-const sendMessages = () => { if (msgWin) msgWin.webContents.send('assistant:event', { items: messages.items.map(({ id, kind, text, more }) => ({ id, kind, text, more })) }); };
+const sendMessages = () => { if (msgWin) msgWin.webContents.send('assistant:event', { items: messages.items.map(({ id, kind, text, more, update }) => ({ id, kind, text, more, update })) }); };
 // janelinha por cima dos programas, que só recebe o foco se for preciso escrever nela
 function popup(title) {
   const w = new BrowserWindow({
@@ -149,7 +151,7 @@ function tickMessages() {
   messages.tick(TICK);
 }
 function announce(ev) {
-  if (ev.type === 'stopped') return closeMessages();
+  if (ev.type === 'stopped') { closeMessages(); return showUpdate(); }
   if (ev.type === 'offerOver') return messages.keep(m => !m.offer); // o que está na tela é o que o “sim” aceita
   if (ev.type === 'log' && ev.kind === 'usuario') return messages.clear(); // pedido novo: o que foi dito antes já passou
   const m = !open && fromEvent(ev);
@@ -160,9 +162,45 @@ const messageActions = {
   ready: () => sendMessages(),
   size: (w, h) => { if (messages.items.length && w > 0 && h > 0) { msgSize = { width: Math.ceil(w), height: Math.ceil(h) }; placeMessages(); } },
   hover: () => { msgHover = true; },
-  dismiss: (id) => { if (session && messages.items.some(m => m.id === id && m.offer)) session.decline(); messages.dismiss(id); },
+  dismiss: (id) => { const m = messages.items.find(x => x.id === id); if (session && m?.offer) session.decline(); if (m?.update) snoozed = Date.now() + SNOOZE; messages.dismiss(id); },
   open: () => setOpen(true),
+  update: () => applyUpdate(),
 };
+
+// ---------------------------------------------------------------- versão nova (update.js)
+const CHECK_EVERY = 30 * 60000, SNOOZE = 4 * 3600000;
+let updater = null, snoozed = 0, updating = false;
+const updateView = () => ({ version: updater.next, running: updater.running, updating });
+function onUpdate() {
+  send({ type: 'update', ...updateView() });
+  messages.keep(m => !m.update || m.update === updater.next); // saiu outra ainda mais nova
+  showUpdate();
+}
+// Com o painel aberto, o aviso está nele. Durante a sessão, espera: atualizar a encerraria.
+function showUpdate() {
+  if (!updater?.next || updating || open || !visible() || (session && session.active) || Date.now() < snoozed || messages.items.some(m => m.update)) return;
+  messages.add({ kind: 'aviso', text: `O 2M Listen precisa ser atualizado: a versão ${updater.next} está disponível (você usa a ${updater.running}).`, ms: 0, update: updater.next });
+}
+async function applyUpdate() {
+  if (updating || !updater.next || (session && session.active)) return;
+  updating = true; send({ type: 'update', ...updateView() });
+  messages.keep(m => !m.update);
+  const r = await updater.apply();
+  if (r.ok) return restart(r.install);
+  updating = false; snoozed = Date.now() + SNOOZE; // o motivo fica à vista; o aviso do painel continua
+  send({ type: 'update', ...updateView() });
+  const ev = { type: 'log', kind: 'erro', text: r.text }; send(ev); announce(ev);
+}
+function restart(install) {
+  if (session) session.stop();
+  if (!install) app.relaunch();
+  else {
+    const extra = process.argv.slice(1).filter(a => a.startsWith('--')).map(a => ` "${a}"`).join('');
+    // “start” abre uma janela de terminal: o npm pode demorar, e é nela que um erro aparece
+    spawn('cmd.exe', ['/d', '/s', '/c', `"start "Atualizando o 2M Listen" node scripts\\atualizar.js ${process.pid}${extra}"`], { cwd: ROOT, env: deps.cleanEnv(), windowsHide: true, windowsVerbatimArguments: true, detached: true, stdio: 'ignore' }).unref();
+  }
+  app.quit();
+}
 
 // ---------------------------------------------------------------- janelinha de dúvida
 let askWin = null, ask = null, askSize = null;
@@ -350,11 +388,13 @@ function startSession() {
     },
   });
   if (!globalShortcut.register(STOP_KEY, () => session && session.stop())) send({ type: 'log', kind: 'aviso', text: 'O atalho Ctrl+Alt+P já está em uso por outro programa. Use os botões Interromper e Encerrar.' });
+  messages.keep(m => !m.update); // volta quando a sessão acabar
   session.start({ mic: true });
 }
 
 const actions = {
-  ready: () => ({ open, cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada' }),
+  ready: () => ({ open, cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
+  update: () => applyUpdate(),
   start: () => startSession(),
   engine: (name) => setEngine(name),
   stop: () => session && session.stop(),
@@ -388,6 +428,7 @@ const actions = {
   },
   dragEnd: () => { if (drag) { drag = null; saveCfg(); } },
   menu: () => Menu.buildFromTemplate([
+    ...(updater.next ? [{ label: `Atualizar para a versão ${updater.next}`, enabled: !updating && !(session && session.active), click: applyUpdate }, { type: 'separator' }] : []),
     { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
     ...modelMenu(),
     { label: 'Modo rápido', type: 'checkbox', checked: !!cfg.fast, click: () => { const ev = { type: 'log', kind: 'acao', text: models.setFast(!cfg.fast).text }; send(ev); announce(ev); } },
@@ -423,7 +464,10 @@ function init(d) {
   });
   screen.on('display-metrics-changed', layout);
   screen.on('display-removed', layout);
+  updater = new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
   setEnabled(cfg.enabled);
+  updater.check();
+  setInterval(() => { if (!updating) updater.check(); }, CHECK_EVERY);
 }
 function dispose() { if (session) session.stop(); if (overlay && !overlay.isDestroyed()) overlay.destroy(); overlay = null; cursor.dispose(); }
 const visible = () => !!overlay && !overlay.isDestroyed();

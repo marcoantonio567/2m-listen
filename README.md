@@ -4,6 +4,7 @@ Assistente de voz que controla o computador. Nasceu dentro do 2M Prompt e hoje �
 
 ## Abrir
 Precisa do Windows 10 ou 11, do Node.js e de pelo menos uma das IAs, instalada e conectada à sua conta: Claude Code (`claude` no PATH) ou Codex (`codex` no PATH, conectado com `codex login`).
+Para os avisos de atualização, também do Git, com acesso ao repositório.
 
 ```
 npm install
@@ -28,6 +29,10 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   A sessão também acaba depois de 10 minutos sem uso.
 - **Mensagens na tela**: com o painel recolhido, o que o assistente tem a dizer aparece ao lado do botão, por cima dos programas e sem tirar o foco deles.
   A mensagem some sozinha depois do tempo de leitura (com o mouse em cima, espera) ou no **×**. Perguntas ficam até você responder ou dispensar. A conversa completa continua no painel.
+- **Atualização**: quando há uma versão mais nova que a que está em uso, um aviso com o botão **Atualizar** aparece ao lado do botão flutuante e no painel. O app confere ao abrir e a cada 30 minutos.
+  - **Atualizar** baixa a versão nova e reabre o app. Se as dependências mudaram, uma janela de terminal mostra a instalação antes de reabrir.
+  - No **×**, o aviso volta em 4 horas ou quando o app for aberto de novo; no painel ele continua. Durante uma sessão, o da tela espera ela acabar.
+  - Mudanças feitas na pasta e ainda não enviadas ao GitHub nunca são descartadas: se atrapalharem, o app avisa e não atualiza.
 - **Cursor do assistente**: uma seta laranja, por cima dos programas, vai até cada ponto onde ele vai clicar, arrastar ou rolar e destaca o clique com um anel. É só um desenho: não recebe cliques e não aparece nas capturas.
 - **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece ao lado do botão flutuante (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até o botão, o assistente espera você clicar.
@@ -103,4 +108,6 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/offer.js`: separa o resultado da sugestão de próximo passo e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.
+- `assistant/update.js`: compara as versões e atualiza a pasta (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
+- **Publicar uma versão**: aumente o número com `npm version minor --no-git-tag-version` (ou `patch`), faça o commit e o push na `main`. Sem número novo, ninguém é avisado.
 - `npm test` roda os testes.

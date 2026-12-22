@@ -56,7 +56,18 @@ function render() {
   $('btn-int').textContent = $('mini-int').textContent = stopping ? 'Parando…' : '■ Interromper';
   $('btn-sounds').textContent = sounds ? '🔔' : '🔕';
   $('btn-sounds').setAttribute('aria-pressed', sounds);
+  showUpdate();
   $('orb').title = `${$('status').textContent} (arraste para mover)`;
+}
+// ------------------------------------------------------------ versão nova (update.js)
+let update = { version: '' };
+function showUpdate() {
+  $('update').hidden = !update.version;
+  if (!update.version) return;
+  const busy = state !== 'parada';
+  $('up-text').textContent = update.updating ? `Atualizando para a versão ${update.version}. O app vai fechar e abrir de novo.`
+    : `O 2M Listen precisa ser atualizado: versão ${update.version} disponível (você usa a ${update.running}).${busy ? ' Encerre a sessão para atualizar.' : ''}`;
+  $('up-go').disabled = busy || update.updating;
 }
 function showApproval(a) {
   if (a?.id === approval?.id) return;
@@ -202,6 +213,7 @@ function setOpen(open) { document.body.classList.toggle('open', open); $('panel'
 window.assistant.onEvent((ev) => {
   if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); }
   else if (ev.type === 'open') setOpen(ev.open);
+  else if (ev.type === 'update') { update = ev; showUpdate(); }
   else if (ev.type === 'config') { const shown = showConfig(true); shown.then(() => (ev.command ? loadCommands(ev.command) : ev.at && $(ev.at).scrollIntoView())); }
   else if (ev.type === 'commands') { if (!$('config').hidden && !editing) loadCommands(); }
   else if (ev.type === 'engine') showEngine(ev.engine);
@@ -241,6 +253,7 @@ for (const b of [$('btn-int'), $('mini-int')]) {
   b.addEventListener('click', (e) => { if (e.detail === 0) go(); }); // teclado
 }
 $('btn-mic').onclick = () => act('mic', !mic);
+$('up-go').onclick = () => act('update');
 $('btn-min').onclick = () => act('open', false);
 $('btn-sounds').onclick = () => { sounds = !sounds; if (sounds) play('pronto'); else if (playing) playing.stop(); act('sounds', sounds); render(); };
 $('ap-yes').onclick = () => approval && act('approve', approval.id, 'uma');
@@ -289,4 +302,4 @@ draggable($('orb'), () => act('open', true));
 draggable($('head'));
 document.addEventListener('contextmenu', (e) => { e.preventDefault(); act('menu'); });
 
-act('ready').then((r) => { state = r.state; sounds = r.cfg.sounds; showEngine(r.cfg.engine); setOpen(r.open); render(); loadModels(); });
+act('ready').then((r) => { state = r.state; update = r.update; sounds = r.cfg.sounds; showEngine(r.cfg.engine); setOpen(r.open); render(); loadModels(); });

@@ -11,7 +11,14 @@ function card(m) {
   close.onclick = () => act('dismiss', m.id);
   more.className = 'more'; more.textContent = 'Abrir a conversa';
   more.onclick = () => act('open');
-  el.append(text, close, more);
+  el.append(text, close);
+  if (m.update) {
+    const go = document.createElement('button');
+    go.className = 'go'; go.textContent = 'Atualizar'; go.onclick = () => act('update');
+    close.title = 'Lembrar depois'; close.setAttribute('aria-label', 'Lembrar depois');
+    el.append(go);
+  }
+  el.append(more);
   list.append(el);
   more.hidden = !m.more && text.scrollHeight <= text.clientHeight; // só quando o texto foi cortado
 }

@@ -140,12 +140,11 @@ function forTool(name, input = {}, cwd = 'C:\\') {
 }
 
 // ---- comandos de voz tratados pelo próprio app, sem passar pela IA
-// “Pare” dito sozinho soa como “pári”, e o reconhecimento local às vezes escreve em outro idioma.
+// “Pare” dito sozinho é curto demais e às vezes é entendido como outra palavra parecida.
 // Só vale quando é a fala inteira: parar à toa não faz mal, deixar de parar faz.
 const STOP_SOUND = /^(par|pari|parii|pary|party|parti|padre|padi|body|paras|parash|parai|no|non|nam)$/;
-const latin = (s) => s.replace(/[а-я]/g, c => ({ а: 'a', е: 'e', и: 'i', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', ш: 'sh' }[c] || c));
 function voiceCommand(text) {
-  const t = latin(plain(text)).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+  const t = plain(text).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
   if (/^(encerrar|encerre|terminar|finalizar|fechar) (a )?(sessao|secao)$/.test(t)) return 'encerrar';
   if (/^((ei|opa|ok|nao|claude|codex|assistente) )*(pare|para|parar|pode parar|cancela|cancelar|cancele|stop|nao|espera|chega|interrompe|interromper|interrompa)( (tudo|agora|ai|ja|isso|com isso|por favor|pare|para))*$/.test(t)) return 'parar';
   if (STOP_SOUND.test(t)) return 'parar';

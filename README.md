@@ -32,8 +32,9 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - **Rapidez**: o assistente lê os botões e campos da janela em uso pela acessibilidade do Windows, faz vários passos por resposta e só usa imagem quando o programa não descreve os próprios controles.
 - **Receitas**: uma tarefa que deu certo é repetida sem consultar o Claude quando você faz o mesmo pedido, com as mesmas confirmações. Se algo na tela estiver diferente, o Claude assume e a receita antiga é descartada.
   Só vira receita o que você disse por inteiro: pedidos que dependem do dia, da conversa ou de conectores continuam indo para o Claude. Para apagar todas: botão direito no botão flutuante.
-- **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 670 MB).
-  Com o microfone ligado, ele usa por volta de 1 GB de memória.
+- **Só português**: o reconhecimento de voz é fixo em português, sem detectar o idioma e sem traduzir. As respostas e os avisos também saem em português do Brasil. Nomes de programas e termos em inglês (Edge, Discord, Claude) ficam como você disse.
+- **Voz**: a fala vira texto no próprio computador, sem internet e sem depender do ditado do Windows. No primeiro uso o app baixa o modelo (cerca de 955 MB) e apaga o antigo, se houver.
+  Com o microfone ligado, ele usa por volta de 1,3 GB de memória.
   Se o reconhecimento local não abrir, o app avisa e usa o do Windows (*Privacidade → Fala → Reconhecimento de fala online*), que envia o áudio à Microsoft.
 - **Espera você terminar**: uma pausa no meio não corta o pedido. O assistente age cerca de 1,5 segundo depois de uma frase completa e espera uns 3 segundos se ela parou em “abra o…”. O que vem depois da pausa é reconhecido junto com o começo.
   Muletas soltas (“tipo”, “então”, “hum”) são ignoradas e nunca interrompem a tarefa em andamento. “…e escreva para o Arthur”, dito logo depois, é emendado no pedido anterior. Os tempos ficam em `WAITS`, em `assistant/phrase.js`.
@@ -66,7 +67,8 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `main.js`: abre o app. `assistant/index.js`: janelas, menu e preferências. `assistant/session.js`: a conversa com a IA e as ações.
 - `assistant/codex.js`: traduz o protocolo do Claude Code para o do Codex (`codex app-server`). `assistant/files.js`: arquivos e PowerShell no Codex, no lugar do terminal dele, que fica desligado para que tudo passe pelo `gate.js`.
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
-- `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) da NVIDIA (CC BY 4.0).
+- `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache 2.0), com o idioma fixo em `LANGUAGE`.
+- `vendor/` e `scripts/voz.js`: uma DLL oficial da sherpa-onnx mais nova que a do npm, necessária para esse modelo e posta no lugar pelo `npm install`. Saem quando houver uma versão nova no npm. `assistant/pt.js`: erros em inglês viram avisos em português.
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/cursor.js` e `messages.js`: seta e mensagens na tela.

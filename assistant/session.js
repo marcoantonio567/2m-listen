@@ -6,6 +6,7 @@ const fs = require('fs');
 const helper = require('./helper');
 const gate = require('./gate');
 const phrase = require('./phrase');
+const { reason } = require('./pt');
 const { Codex, ARGS: CODEX_ARGS } = require('./codex');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -18,7 +19,9 @@ class Stop extends Error {}
 const PRODUCT = { claude: 'Claude Code', codex: 'Codex' };
 
 const SYSTEM = `Você é o assistente de voz do computador Windows do usuário. Você vê a tela e controla mouse e teclado de qualquer programa.
-Fale português do Brasil. Tudo o que você escreve aparece como mensagem na tela, por cima dos programas: uma ou duas frases curtas, sem markdown, listas, caminhos longos ou códigos.
+Fale sempre em português do Brasil, mesmo que a tela, os arquivos ou as ferramentas estejam em outro idioma; explique em português os erros que vierem em inglês.
+O usuário fala português. Nunca traduza o pedido dele. Nomes de programas e termos em inglês que ele disser (Edge, Discord, Claude) ficam como são, também ao digitar e pesquisar; só traduza um texto se ele pedir.
+Tudo o que você escreve aparece como mensagem na tela, por cima dos programas: uma ou duas frases curtas, sem markdown, listas, caminhos longos ou códigos.
 Escreva só quando tiver algo a dizer ao usuário (uma pergunta, um aviso, o resultado). Não narre cada passo.
 
 Como trabalhar:
@@ -203,7 +206,7 @@ class Session {
     p.stderr.on('data', d => { err = (err + d).slice(-600); });
     p.stdin.on('error', () => {});
     p.on('error', e => { if (this.run === run) this.stop(`Não consegui abrir o ${this.product}: ` + e.message); });
-    p.on('close', code => { if (this.run === run) this.stop(`O ${this.product} encerrou (código ${code}). ${err.replace(/\x1b\[[\d;]*m/g, '').trim()}`.trim()); });
+    p.on('close', code => { if (this.run === run) this.stop(`O ${this.product} encerrou (código ${code})${err.trim() ? ': ' + reason(err.replace(/\x1b\[[\d;]*m/g, '')) : '.'}`); });
   }
 
   // ------------------------------------------------------------ tempos
@@ -274,7 +277,7 @@ class Session {
     if (e.ev === 'nothing') return this.speech.settle();
     if (e.ev === 'stop') { if (this.state === 'trabalhando' && this.ask?.kind !== 'fala') this.halt(e); return; }
     if (e.ev === 'error' && e.code === 'modelo') {
-      this.log(`O reconhecimento de voz local não abriu (${e.message}). Usando o do Windows, que precisa de internet e envia o áudio à Microsoft.`, 'aviso');
+      this.log(`O reconhecimento de voz local não abriu (${reason(e.message, t => t)}). Usando o do Windows, que precisa de internet e envia o áudio à Microsoft.`, 'aviso');
       this.setMic(false);
       return this.setMic(true, false);
     }
@@ -557,7 +560,7 @@ class Session {
     } else if (m.type === 'result') {
       this.sent = Math.max(0, (this.sent || 1) - 1);
       // m.result só traz erro de verdade; interrupção pedida pelo usuário não é erro
-      if (m.is_error && m.result) this.log(m.result, 'erro');
+      if (m.is_error && m.result) this.log(this.d.engine === 'codex' ? m.result : `O Claude não conseguiu concluir: ${reason(m.result)}`, 'erro');
       this.touch();
       if (this.sent || this.local) return; // já há outro pedido em andamento
       this.forget();

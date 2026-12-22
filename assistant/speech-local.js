@@ -11,15 +11,19 @@ const RATE = 16000, WINDOW = 512;
 const PAUSE = 0.4;  // silêncio que fecha um trecho: ele já vai sendo transcrito enquanto a pessoa fala o resto
 const QUIET = 0.7;  // silêncio que encerra a fala; se o pedido acabou mesmo, quem decide é o phrase.js
 const QUICK = 0.12; // silêncio que basta para conferir se uma palavra curta foi “para”
-const HF = 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/';
+// O idioma é fixo: o modelo recebe “português” antes de cada fala, então não tenta adivinhar o idioma nem traduz. Nomes em inglês (Edge, Discord) saem como são.
+const LANGUAGE = 'pt';
+const LIB_SHA = 'a6201488'; // a sherpa-onnx de vendor/ (scripts/voz.js). A do npm não lê este modelo: devolveria sempre texto vazio
+const HF = 'https://huggingface.co/csukuangfj/sherpa-onnx-cohere-transcribe-2.0-nano-int8/resolve/e8087fbfca7657daa7b26e19b91f4c4ce4f366ac/';
 // tamanho e sha256 fixos: só entra o arquivo que foi testado
 const FILES = [
-  { name: 'encoder.int8.onnx', url: HF + 'encoder.int8.onnx', size: 653312901, sha: '269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8' },
-  { name: 'decoder.int8.onnx', url: HF + 'decoder.int8.onnx', size: 11845274, sha: '0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5' },
-  { name: 'joiner.int8.onnx', url: HF + 'joiner.int8.onnx', size: 6355277, sha: 'cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98' },
-  { name: 'tokens.txt', url: HF + 'tokens.txt', size: 93939, sha: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' },
+  { name: 'cohere-encoder.int8.onnx', url: HF + 'cohere-encoder.int8.onnx', size: 754558826, sha: '7625f9d004119645e2060e4838ac89eeece62b7908d69b210a4d33af56723104' },
+  { name: 'cohere-decoder.int8.onnx', url: HF + 'cohere-decoder.int8.onnx', size: 199935724, sha: '2cf352c3c11f894d5bee528a5adbaa66751dd541655996085e3fb0d7a52ed706' },
+  { name: 'cohere-tokens.txt', url: HF + 'tokens.txt', size: 207432, sha: '21ab6cd6f8e45f78021764f2e904e66434ff3a82508463a7f0a218eada320899' },
   { name: 'silero_vad.onnx', url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx', size: 643854, sha: '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6' },
 ];
+// do modelo anterior, que escolhia o idioma sozinho: 670 MB que não servem mais
+const OLD = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'].flatMap(n => [n, n + '.part']);
 const sizeOf = (f) => { try { return fs.statSync(f).size; } catch { return -1; } };
 
 // Baixa o que faltar; se cair no meio, continua de onde parou na próxima vez.
@@ -53,7 +57,7 @@ async function download(dir, progress, files = FILES) {
 // ruídos que o modelo transforma em palavra
 const NOISE = /^(yeah|yep|uh|um|hum|hm+|mm+|mhm|mm-?hmm|ah|eh|oh|thank you|you)$/i;
 
-const understood = (text) => { const bare = text.replace(/[.,!?…]+/g, '').trim(); return !!bare && !NOISE.test(bare) && /[a-z0-9à-ÿ]/i.test(bare); }; // letras de outro alfabeto: o modelo errou o idioma
+const understood = (text) => { const bare = text.replace(/[.,!?…]+/g, '').trim(); return !!bare && !NOISE.test(bare) && /[a-z0-9à-ÿ]/i.test(bare); };
 const count = (text) => (text.match(/[a-z0-9à-ÿ]+/gi) || []).length;
 // os trechos num áudio só, com as pausas encurtadas
 function glue(clips) {
@@ -133,13 +137,15 @@ async function main([dir, cmd, ...args]) {
     let last = -1;
     await download(dir, (p) => { if (p !== last) { last = p; emit({ ev: 'preparing', text: `Baixando o reconhecimento de voz (só desta vez): ${p}%` }); } });
     emit({ ev: 'preparing', text: 'Preparando o microfone…' });
+    for (const n of OLD) try { fs.rmSync(path.join(dir, n), { force: true }); } catch {} // em uso: fica para a próxima vez
     sherpa = require('sherpa-onnx-node');
+    if (sherpa.gitSha1 !== LIB_SHA) throw new Error('a biblioteca de voz está desatualizada; feche o app e rode “npm install” na pasta dele');
     const f = (n) => path.join(dir, n);
     rec = await sherpa.OfflineRecognizer.createAsync({
       featConfig: { sampleRate: RATE, featureDim: 80 },
       modelConfig: {
-        transducer: { encoder: f('encoder.int8.onnx'), decoder: f('decoder.int8.onnx'), joiner: f('joiner.int8.onnx') },
-        tokens: f('tokens.txt'), modelType: 'nemo_transducer', provider: 'cpu', numThreads: Math.max(1, Math.min(4, require('os').cpus().length >> 1)),
+        cohereTranscribe: { encoder: f('cohere-encoder.int8.onnx'), decoder: f('cohere-decoder.int8.onnx'), language: LANGUAGE, usePunct: 1, useItn: 1 },
+        tokens: f('cohere-tokens.txt'), provider: 'cpu', numThreads: Math.max(1, Math.min(4, require('os').cpus().length >> 1)),
       },
     });
     const detector = (minSilenceDuration, minSpeechDuration) => new sherpa.Vad({ sileroVad: { model: f('silero_vad.onnx'), threshold: 0.5, minSilenceDuration, minSpeechDuration, maxSpeechDuration: 25, windowSize: WINDOW }, sampleRate: RATE, numThreads: 1 }, 60);
@@ -201,5 +207,5 @@ async function main([dir, cmd, ...args]) {
   process.stdin.on('data', () => joiner.fresh()); // a única coisa que a sessão diz: o pedido acabou, o próximo começa do zero
 }
 
-module.exports = { Joiner, download, level };
+module.exports = { Joiner, download, level, LANGUAGE };
 if (require.main === module) main(process.argv.slice(2));

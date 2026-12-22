@@ -3,6 +3,7 @@
 // No lugar deles vão as ferramentas de files.js, e tudo (inclusive cada conector) passa pelo gate.js, como no Claude.
 const path = require('path');
 const { Files, TOOLS: FILES } = require('./files');
+const { reason } = require('./pt');
 
 // o que vem do uso normal do Codex e aqui não pode agir por fora do app
 const OFF = ['shell_tool', 'unified_exec', 'shell_snapshot', 'plugins', 'hooks', 'multi_agent', 'goals', 'memories', 'browser_use', 'computer_use', 'in_app_browser', 'image_generation', 'view_image', 'sleep_tool', 'tool_suggest'];
@@ -49,7 +50,7 @@ function explain(error) {
     unauthorized: 'O Codex não está conectado à sua conta. Abra um terminal, rode “codex login” e inicie a sessão de novo.',
     modelNotFound: 'Esse modelo do Codex não está disponível na sua conta. Escolha outro no menu do botão flutuante.',
     contextWindowExceeded: 'A conversa ficou longa demais. Encerre a sessão e comece outra.',
-  }[kind] || 'O Codex não conseguiu concluir: ' + (error?.message || 'erro desconhecido');
+  }[kind] || 'O Codex não conseguiu concluir: ' + reason(error?.message);
 }
 
 // d: { send(mensagem para o Codex), emit(mensagem no formato do Claude Code), system, tools, model, workDir, env }

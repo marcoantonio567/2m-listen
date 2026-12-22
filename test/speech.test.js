@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto');
-const { Joiner, download } = require('../assistant/speech-local');
+const { Joiner, download, LANGUAGE } = require('../assistant/speech-local');
 const { voiceCommand } = require('../assistant/gate');
 
 const clip = (n = 20000) => new Float32Array(n);
@@ -28,11 +28,12 @@ test('“pare” sai na hora, mesmo com a pessoa ainda falando', async () => {
   st.talking = true; await j.push(clip(), 1);
   assert.strictEqual(out[0].text, 'Pare agora.');
 });
-test('ruído, vazio e outro alfabeto não viram pedido', async () => {
-  for (const t of ['', 'Yeah.', 'Спасибо']) { const { j, out } = make([t]); await j.push(clip(), 1); assert.deepStrictEqual(out.map(e => e.ev), ['rejected'], t); }
+test('o idioma do reconhecimento é português, fixo', () => assert.strictEqual(LANGUAGE, 'pt'));
+test('ruído e vazio não viram pedido', async () => {
+  for (const t of ['', 'Hum.', '...']) { const { j, out } = make([t]); await j.push(clip(), 1); assert.deepStrictEqual(out.map(e => e.ev), ['rejected'], t); }
 });
 test('comandos como o modelo local os escreve', () => {
-  for (const t of ['Pare.', 'Party.', 'Pari', 'Паре.', 'Пара.', 'Parás.', 'Para', 'Não?', 'No?', 'Нам.', 'Cancela!', 'Pare, por favor.']) assert.strictEqual(voiceCommand(t), 'parar', t);
+  for (const t of ['Pare.', 'Party.', 'Pari', 'Padre.', 'Body.', 'Parás.', 'Para', 'Não?', 'No?', 'Cancela!', 'Pare, por favor.']) assert.strictEqual(voiceCommand(t), 'parar', t);
   for (const t of ['Encerrar seção.', 'Encerrar a sessão.']) assert.strictEqual(voiceCommand(t), 'encerrar', t);
   for (const t of ['Abra o party no Gmail', 'Para o Arthur, escreva um e-mail', 'Sim.', 'Não abra esse']) assert.strictEqual(voiceCommand(t), null, t);
 });
@@ -60,7 +61,7 @@ test('“para” no meio do pedido, com pausa, não apaga o que já foi dito', a
   assert.deepStrictEqual(out, [{ ev: 'final', text: 'Abra o Gmail e escreva para o Arthur', at: 1, end: 9 }]);
 });
 test('quem volta a falar depois da pausa é reconhecido junto com o que já disse', async () => {
-  const { j, out } = make(['Abrau.', 'Жемею.', 'Abra o Gmail.', '', 'Abra o Gmail.', 'Pesquise bolos']);
+  const { j, out } = make(['Abrau.', 'Hum.', 'Abra o Gmail.', '', 'Abra o Gmail.', 'Pesquise bolos']);
   const after = async () => { await j.push(clip(), 5, 6); await j.tail; return out.at(-1); };
   assert.strictEqual((await after()).whole, undefined);
   assert.deepStrictEqual(await after(), { ev: 'final', text: '', at: 5, end: 6, whole: 'Abra o Gmail.' });

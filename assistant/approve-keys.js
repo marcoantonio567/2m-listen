@@ -1,5 +1,5 @@
-// Teclado na confirmação de permissão. Só vale com a confirmação ativa: a janela do assistente em foco e o foco dentro da confirmação.
-// O painel nunca toma o foco sozinho: quem ativa a confirmação é o usuário, clicando nela. Assim, um Enter dado em outro programa ou num campo não permite nada.
+// Enter e Esc na confirmação de permissão (o Ctrl+Alt+O, que permite de qualquer programa, é do index.js). Só valem com a confirmação ativa: a janela do assistente em foco e o foco dentro da confirmação.
+// O painel nunca toma o foco sozinho: quem ativa a confirmação é o usuário, clicando nela ou no ícone. Assim, um Enter dado em outro programa ou num campo não permite nada.
 // As teclas que a própria IA manda não chegam aqui: o helper.cs as recusa quando o foco está no painel.
 
 // e: { key, repeat, isTrusted, ctrlKey, altKey, shiftKey, metaKey, isComposing }; at: { active (confirmação ativa?), button (o foco está num botão dela?), ready (já dá para permitir?) }

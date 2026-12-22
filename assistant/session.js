@@ -127,7 +127,8 @@ const TOOLS = [
 ];
 
 const MEDIA = /^(volume(up|down|mute)|playpause|nexttrack|prevtrack)$/; // valem em qualquer programa, seja qual for o foco
-const OWN_KEYS = /^(ctrl\+alt|alt\+ctrl)\+[lop]$/; // ouvir, configurações e encerrar (index.js)
+// ouvir, configurações (e permitir) e encerrar (index.js), mesmo com outras teclas no meio; o helper.cs confere de novo pelos códigos
+const ownKeys = (keys) => { const k = keys.split('+'); return k.includes('ctrl') && k.includes('alt') && k.some(x => /^[lop]$/.test(x)); };
 const same = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 // dá para escrever aqui sem ter clicado antes? A página inteira de um navegador também é “Document”, mas nela as letras viram atalhos.
 const BROWSER = /^(msedge|chrome|firefox|brave|opera|vivaldi|iexplore)$/i;
@@ -259,7 +260,7 @@ class Session {
 
   // ------------------------------------------------------------ tempos
   timed(desk) {
-    const stage = { shot: 'captura', list: 'leitura', probe: 'leitura', probeFocus: 'leitura', front: 'leitura', windows: 'leitura', still: 'espera' };
+    const stage = { shot: 'captura', list: 'leitura', probe: 'leitura', probeFocus: 'leitura', front: 'leitura', windows: 'leitura', detail: 'leitura', held: 'leitura', still: 'espera' };
     return { ...desk, call: (op, args) => this.clock(stage[op] || 'acao', desk.call(op, args)) };
   }
   clock(stage, promise) { return this.time ? this.time.clock(stage, promise) : promise; }
@@ -433,7 +434,7 @@ class Session {
     if (!['pronta', 'trabalhando'].includes(this.state)) return;
     if (this.aboutApp(text) || this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, end ? Date.now() - end : null)) return this.fresh();
     if (this.maybeStop === text) { this.maybeStop = ''; this.fresh(); this.emit({ type: 'cancelled' }); return this.log(`Cancelado: “${text}”`); }
-    if (this.approvals.length) return this.log('Para confirmar, use os botões ou Ctrl+Alt+O e Enter. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
+    if (this.approvals.length) return this.log('Para confirmar, use os botões ou Ctrl+Alt+O, que permite. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
     const kind = this.d.commands?.match(text).length ? 'ok' : phrase.judge(text, { answering: this.answering }); // “relatório” sozinho pode ser o nome de um comando
     if (kind === 'ruido') { if (!this.ask) this.fresh(); return this.log(`Ignorei “${text}”: não parece um pedido.`); }
     if (this.ask) {
@@ -1148,12 +1149,12 @@ class Session {
 
   async act(op, args, check) {
     let r;
-    // o usuário está com um botão do mouse apertado (arrastando algo, ou clicando em Interromper): espera ele soltar
+    // o usuário está com um botão do mouse apertado (arrastando algo, ou clicando em Interromper), ou ainda não soltou o Ctrl+Alt com que permitiu a ação: espera ele soltar
     for (let i = 0; ; i++) {
       check();
       r = await this.desk.call(op, { ...args, avoid: this.d.overlay.hwnd() });
       if (!r.busy) break;
-      if (i >= 100) throw new Error('O usuário está com um botão do mouse apertado. Espere um pouco e tente de novo.');
+      if (i >= 100) throw new Error('O usuário está com um botão do mouse ou uma tecla (Ctrl, Alt, Shift ou Win) apertada. Espere um pouco e tente de novo.');
       await sleep(50);
     }
     if (r.overlay) throw new Error('Uma janela do assistente está no caminho ou com o foco. Clique antes na janela certa.');
@@ -1391,7 +1392,7 @@ class Session {
       if (f && (el.process !== f.processo || el.type !== f.tipo || same(el.name) !== same(f.nome))) throw new Error('O foco não está onde estava da outra vez.');
       if (name === 'digitar' && opt.into && (el.hwnd !== opt.into.hwnd || !(editable(el) || (el.type === opt.into.type && el.name === opt.into.name)))) throw new Error(`“${opt.into.name}” não recebeu o foco; nada foi digitado.`);
       if (name === 'digitar' && !opt.into && opt.follows && !editable(el)) throw new Error('O foco não está num campo de texto; nada foi digitado. Indique o alvo.');
-      if (name === 'teclas' && OWN_KEYS.test(keys)) throw new Error('Este atalho é do próprio assistente e só o usuário o usa.');
+      if (name === 'teclas' && ownKeys(keys)) throw new Error('Este atalho é do próprio assistente e só o usuário o usa.');
       const rule = name === 'digitar' ? gate.forText(text, el) : gate.forKeys(a.teclas, el);
       if (await this.confirm(rule, a, check, el, memory.ofStep(name, name === 'teclas' ? keys : opt.into?.name || el.name, el))) await desk.call('activate', { hwnd: el.hwnd });
       check();

@@ -98,13 +98,14 @@ function measure() {
   document.body.classList.remove('measure');
   act('size', r.width, r.height);
 }
-// O teclado só responde com a confirmação ativa (approve-keys.js). Ela não toma o foco ao aparecer: o usuário clica nela ou aperta Ctrl+Alt+O.
+// Enter e Esc só respondem com a confirmação ativa (approve-keys.js). Ela não toma o foco ao aparecer: o usuário clica nela ou no ícone.
+// Ctrl+Alt+O permite de qualquer programa (evento “allow”).
 const inCard = () => document.hasFocus() && $('approval').contains(document.activeElement);
 const cardButton = () => document.activeElement.closest('button');
 function showKeys() {
   const on = !!approval && inCard();
   $('approval').classList.toggle('active', on);
-  $('ap-keys').textContent = on ? `Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : 'Pelo teclado: Ctrl+Alt+O, ou clique aqui.';
+  $('ap-keys').textContent = `Ctrl+Alt+O: ${$('ap-yes').textContent}` + (on ? ` · Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : '');
 
 }
 // ------------------------------------------------------------ configurações: modelo e esforço (models.js)
@@ -230,6 +231,7 @@ function setMode(card) { document.body.classList.toggle('card', !!card); measure
 window.assistant.onEvent((ev) => {
   if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); setMode(ev.card); }
   else if (ev.type === 'open') { setMode(ev.card); if (!ev.open) document.activeElement?.blur(); }
+  else if (ev.type === 'allow') { if (approval?.id === ev.id) $('ap-yes').click(); } // desligado nos primeiros 700 ms: aí o toque não era para este pedido
   else if (ev.type === 'focusApproval') { if (approval) $('approval').focus({ preventScroll: true }); }
   else if (ev.type === 'update') { update = ev; showUpdate(); }
   else if (ev.type === 'config') {

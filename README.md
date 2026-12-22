@@ -17,7 +17,7 @@ npm start
 Nada fica fixo na tela. O 2M Listen mora no **ícone perto do relógio** do Windows (se ele não aparecer, abra a setinha **^** e arraste-o para fora).
 Aperte **Ctrl+Alt+L**, espere o “Pode falar” e diga o que quer fazer no computador.
 - **Ctrl+Alt+L**: começa a ouvir; durante a sessão, desliga e liga o microfone.
-- **Ctrl+Alt+O**: abre e fecha as **configurações**. Se houver uma pergunta ou uma confirmação na tela, leva o teclado até ela.
+- **Ctrl+Alt+O**: abre e fecha as **configurações**. Se houver uma confirmação na tela, **permite** o que ela pede; se houver uma pergunta, leva o teclado até ela.
 - **Ctrl+Alt+P**: encerra a sessão.
 - **Ícone**: um clique abre as configurações; o botão direito abre o menu. O ponto colorido indica o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta; cinza, sem microfone; sem ponto, parado. Pelo teclado: Win+B, setas e Enter.
 - **Por voz**, durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”. Só “abra as configurações” pergunta se são as do app, do Windows ou do programa em uso.
@@ -51,7 +51,8 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - **Parar**: diga “para”, “pare” ou “cancela” (vale na hora, em cerca de meio segundo) ou clique em **■ Interromper**, que aparece na legenda (e no painel) enquanto ele trabalha; a sessão continua. **Ctrl+Alt+P** encerra tudo, em qualquer programa.
   Mexer no mouse não para a tarefa. Se você estiver usando o mouse, ele volta para onde estava depois de cada clique do assistente; se estiver indo até a legenda, o assistente espera você clicar.
 - **Confirmação**: aparece num cartão, onde tapa menos conteúdo e sem cobrir o ponto da ação quando há espaço, e some quando você responde. Quando a tarefa precisa de várias permissões, elas vêm numa confirmação só, com a lista do que será feito. Por voz só dá para recusar.
-  - **Pelo teclado**: **Ctrl+Alt+O**, ou um clique na confirmação, a ativa (a borda muda de cor); aí **Enter** permite uma vez e **Esc** recusa. Ela não toma o foco ao aparecer, então um Enter dado em outro programa ou num campo do painel não permite nada. A própria IA não consegue clicar nem digitar nela.
+  - **Pelo teclado**: **Ctrl+Alt+O** permite na hora, de qualquer programa, o que a confirmação mostra; vale como **Permitir uma vez** (ou **Permitir tudo**, se for uma lista), inclusive para ações de risco. Cada toque responde só à confirmação que está na tela: segurar as teclas não permite a seguinte, e no primeiro instante (0,7 s) em que ela aparece o toque não conta, como nos botões.
+    Para recusar: diga “não”, clique em **Recusar** ou clique na confirmação (a borda muda de cor) e aperte **Esc**; aí **Enter** também permite. Ela não toma o foco ao aparecer, então um Enter dado em outro programa não permite nada. A própria IA não consegue clicar nem digitar nela, nem usar os atalhos do assistente.
   - **Permitir uma vez / Permitir tudo**: vale para o que está na lista, naquela tarefa.
   - **Permitir sempre**: não pergunta mais para aquele tipo de ação. O que fica liberado aparece em cada item: arquivos de uma pasta (sem as subpastas), consultas do PowerShell que só leem, um comando exato, uma ferramenta de um conector, um programa ou um botão num programa.
   - **Sempre perguntam**: excluir, pagar, comprar, enviar, publicar, instalar, aceitar termos, comandos que apagam ou rodam outros programas, arquivos executáveis e pastas do sistema. Na lista aparecem primeiro, como ação de risco.

@@ -194,6 +194,8 @@ static class Desktop {
     return last != null && (Math.Abs(p.X - last.Value.X) > UserMovedPx || Math.Abs(p.Y - last.Value.Y) > UserMovedPx);
   }
   static bool ButtonHeld() { return Native.GetAsyncKeyState(1) < 0 || Native.GetAsyncKeyState(2) < 0 || Native.GetAsyncKeyState(4) < 0; }
+  // Ctrl, Alt, Shift ou Win apertados pelo usuário (acabou de usar um atalho): mudariam o clique ou a tecla da ação
+  static bool ModifierHeld() { foreach (int vk in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }) if (Native.GetAsyncKeyState(vk) < 0) return true; return false; }
   static Dict Flag(string k) { return new Dict { { k, true } }; }
   static void Place(int x, int y, bool hold = false) {
     if (hold) Native.Hold(x, y);
@@ -217,7 +219,7 @@ static class Desktop {
       case "still": return Still(avoid, I(m, "reset") != 0);
       case "activate": return new Dict { { "active", Activate((IntPtr)L(m, "hwnd")) } };
       case "move": case "click": case "scroll": case "drag":
-        if (ButtonHeld()) return Flag("busy");
+        if (ButtonHeld() || ModifierHeld()) return Flag("busy");
         if ((long)Root(Native.WindowFromPoint(new Point(x, y))) == avoid) return Flag("overlay");
         if (op == "drag" && (long)Root(Native.WindowFromPoint(new Point(I(m, "x2"), I(m, "y2")))) == avoid) return Flag("overlay");
         Point user; Native.GetCursorPos(out user);
@@ -240,12 +242,14 @@ static class Desktop {
         } finally { Native.Release(); }
         if (giveBack) Place(user.X, user.Y);
         return new Dict();
+      case "held": return new Dict { { "down", Native.GetAsyncKeyState(I(m, "vk")) < 0 } };
       case "text": case "keys":
+        if (ModifierHeld()) return Flag("busy");
         long fg = (long)Native.GetForegroundWindow();
         if (fg == avoid) return Flag("overlay");
         if (L(m, "hwnd") != 0 && fg != L(m, "hwnd")) return Flag("changed");
         if (op == "text") foreach (char c in S(m, "text")) { Native.Char(c); Thread.Sleep(4); }
-        else Keys(S(m, "keys"));
+        else Keys(S(m, "keys"), avoid != 0);
         return new Dict();
     }
     throw new Exception("operação desconhecida: " + op);
@@ -264,7 +268,9 @@ static class Desktop {
     {"up",0x26},{"down",0x28},{"left",0x25},{"right",0x27},{"printscreen",0x2C},{"apps",0x5D},
     {"volumemute",0xAD},{"volumedown",0xAE},{"volumeup",0xAF},{"nexttrack",0xB0},{"prevtrack",0xB1},{"playpause",0xB3}
   };
-  static void Keys(string combo) {
+  // own: recusa os atalhos do próprio assistente (Ctrl+Alt+L, O e P). Um deles permite o que está na tela: só o usuário pode apertá-lo.
+  // Confere pelos códigos, e não pelo texto: “ctrl+ctrl+alt+o” ou uma letra acentuada da mesma tecla dão no mesmo.
+  static void Keys(string combo, bool own) {
     var codes = new List<ushort>();
     foreach (var raw in combo.Split('+')) {
       string k = raw.Trim().ToLowerInvariant(); ushort v; int f;
@@ -276,6 +282,7 @@ static class Desktop {
         codes.Add((ushort)(s & 0xff));
       } else throw new Exception("Tecla desconhecida: " + k);
     }
+    if (own && codes.Contains(0x11) && codes.Contains(0x12) && (codes.Contains(0x4C) || codes.Contains(0x4F) || codes.Contains(0x50))) throw new Exception("Este atalho é do próprio assistente e só o usuário o usa.");
     int n = 0;
     try { foreach (var c in codes) { Native.Key(c, false); n++; Thread.Sleep(15); } }
     finally { for (int i = n - 1; i >= 0; i--) Native.Key(codes[i], true); }

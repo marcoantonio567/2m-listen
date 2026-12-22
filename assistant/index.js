@@ -64,6 +64,8 @@ function popup(title, size = { width: 320, height: 60 }) {
   return w;
 }
 function put(w, bounds) {
+  // com backgroundThrottling desligado, a janela que volta do mesmo tamanho com que sumiu engole os cliques; mudar o tamanho antes resolve (npm run telas confere)
+  if (!w.isVisible()) w.setBounds({ ...bounds, height: bounds.height + 1 });
   w.setBounds(bounds);
   if (w.isVisible()) return;
   w.showInactive();
@@ -162,7 +164,26 @@ function setOpen(v, { focus = false, talk = false, at = '', command = '' } = {})
   arrange();
   if (v) { overlay.moveTop(); if (focus) setFocusable(true); }
 }
-// o ícone e o atalho: levam ao que espera resposta; sem nada esperando, abrem e fecham as configurações
+// Ctrl+Alt+O: com uma confirmação na tela, permite o que ela mostra (uma vez), sem Enter; sem ela, faz o mesmo que o ícone.
+// Quem responde é a página (ui.js): só ela sabe se o que o usuário está vendo é este pedido mesmo.
+// Segurado, o Windows repete o atalho: só o primeiro toque vale, para ele não permitir também o pedido seguinte, que ninguém leu.
+const PANEL_VK = 0x4F; // a tecla O
+let held = false;
+function panelKey() {
+  if (held) return;
+  held = true; released();
+  if (!status.approval) return goTo();
+  if (shown(overlay)) send({ type: 'allow', id: status.approval.id });
+}
+async function released() {
+  while (active()) { // fora da sessão não há o que permitir
+    await new Promise(r => setTimeout(r, 60));
+    const r = await desk('held', { vk: PANEL_VK });
+    if (r && !r.down) break;
+  }
+  held = false;
+}
+// o ícone: leva ao que espera resposta; sem nada esperando, abre e fecha as configurações
 async function goTo() {
   if (!overlay || overlay.isDestroyed()) return setEnabled(true);
   if (status.approval) { await focusApproval(); return send({ type: 'focusApproval' }); }
@@ -369,7 +390,7 @@ function setEnabled(on) {
   createOverlay();
   tray = tray || createTray({ onClick: () => { if (Date.now() - closedAt > 300) goTo(); }, menu: buildMenu }); // o clique no ícone já fechou o painel, por tirar o foco dele
   // registrado: outro programa pode já usar o atalho
-  const taken = [[LISTEN_KEY, listen], [PANEL_KEY, goTo]].filter(([key, run]) => !globalShortcut.isRegistered(key) && !globalShortcut.register(key, () => run())).map(([key]) => keyName(key));
+  const taken = [[LISTEN_KEY, listen], [PANEL_KEY, panelKey]].filter(([key, run]) => !globalShortcut.isRegistered(key) && !globalShortcut.register(key, () => run())).map(([key]) => keyName(key));
   if (taken.length) messages.add({ kind: 'aviso', text: `${taken.join(' e ')}: já em uso por outro programa. Use o ícone do 2M Listen, perto do relógio.`, ms: 12000 });
 }
 
@@ -520,7 +541,7 @@ function startSession() {
 }
 
 const actions = {
-  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'configurações; ou ir para a pergunta ou confirmação que está na tela'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
+  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'permitir o que a confirmação na tela pede; sem ela, ir para a pergunta ou abrir as configurações'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
   update: () => applyUpdate(),
   start: () => startSession(),
   engine: (name) => setEngine(name),

@@ -1,20 +1,23 @@
-/* a ponta da seta e o centro dos efeitos ficam em (36, 36): é o HOT de cursor.js */
-:root { --lit: #c8ff2e; --lit-soft: #f6ffd9; --lit-deep: #6f9a00; --ink: #0b0f16; --right: #35d6ff; }
+/* a ponta da seta e o centro dos efeitos ficam em (--x, --y); --k é o tamanho do ponteiro do Windows, 1 no padrão. Quem manda os três é o cursor.js.
+   Nada de esticar imagem: tudo é traço, refeito em cada tamanho e em cada escala de monitor */
+:root { --lit: #c8ff2e; --lit-soft: #f6ffd9; --lit-deep: #6f9a00; --ink: #0b0f16; --right: #35d6ff; --k: 1; --x: 24px; --y: 24px; }
 html, body { margin: 0; overflow: hidden; background: transparent; }
 body { opacity: 0; transition: opacity .2s; }
 body.on { opacity: 1; }
-#arrow { position: absolute; left: 30px; top: 30px; transform-origin: 6px 6px; transition: transform .09s; filter: drop-shadow(0 1.5px 2px rgba(0,0,0,.5)); }
+/* o svg começa na ponta e o desenho sai dele: um canto em fração de pixel seria arredondado, e a ponta sairia do lugar */
+#arrow { position: absolute; left: var(--x); top: var(--y); width: 1px; height: 1px; overflow: visible; transform-origin: 0 0; transition: transform .09s; filter: drop-shadow(0 calc(.6px * var(--k)) calc(.8px * var(--k)) rgba(0,0,0,.5)); }
+#shape { transform: scale(calc(.45 * var(--k))) rotate(-32deg); }
 body.down #arrow { transform: scale(.84); }
 .s1 { stop-color: var(--lit-soft); } .s2 { stop-color: var(--lit); } .s3 { stop-color: var(--lit-deep); }
 .d1 { stop-color: #56627a; } .d2 { stop-color: #1d2430; }
 .edge, .body { stroke-linejoin: round; }
-.edge { fill: #fff; stroke: #fff; stroke-width: 4.2; }
+.edge { fill: #fff; stroke: #fff; stroke-width: 5.2; }
 .body { fill: var(--ink); stroke: var(--ink); stroke-width: 1.6; }
 .rim { fill: none; stroke: var(--lit); stroke-width: 1.2; stroke-linecap: round; }
 .core { fill: var(--lit); }
 body.down .core { fill: #fff; }
 .bar { fill: none; stroke-linecap: round; transform-box: fill-box; transform-origin: 50% 0; }
-.bar path:nth-child(1) { stroke: #fff; stroke-width: 5.4; }
+.bar path:nth-child(1) { stroke: #fff; stroke-width: 6.2; }
 .bar path:nth-child(2) { stroke: var(--ink); stroke-width: 4; }
 .bar path:nth-child(3) { stroke: var(--lit); stroke-width: 2.3; }
 /* as barras da voz só se mexem com o cursor na tela */
@@ -23,7 +26,8 @@ body.on .bar:nth-child(2) { animation-delay: -.5s; animation-duration: .54s; }
 body.on .bar:nth-child(3) { animation-delay: -.3s; animation-duration: .88s; }
 @keyframes voice { from { transform: scaleY(.62); } to { transform: scaleY(1.12); } }
 
-#fx { position: absolute; left: 36px; top: 36px; }
+/* os efeitos diminuem menos que a seta, para o clique continuar fácil de ver */
+#fx { position: absolute; left: var(--x); top: var(--y); scale: calc(.6 * var(--k)); transform-origin: 0 0; }
 .ring, .hold, .wheel { position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; }
 #fx svg { display: block; width: 72px; height: 72px; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .under { stroke: var(--ink); stroke-width: 6; }

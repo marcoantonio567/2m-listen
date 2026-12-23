@@ -1,12 +1,14 @@
 // npm run telas: abre as janelas de verdade, com a IA, o microfone e a área de trabalho simulados, e confere a legenda, as perguntas, a
 // confirmação, o painel, o ícone e os atalhos. Leva uns 20 segundos e aparece na sua tela; usa uma pasta de dados própria, apagada na vez seguinte.
-//   npm run telas -- [pasta para guardar as imagens]
+//   npm run telas -- [pasta para guardar as imagens] [--so=cursor: só as etapas com essa palavra] [--escala=1.5: como num monitor em 150%]
 const { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen } = require('electron');
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
 const { spawn } = require('child_process');
 const { Session } = require('../assistant/session');
 const helper = require('../assistant/helper');
 
+const arg = (name) => process.argv.find(a => a.startsWith(`--${name}=`))?.split('=')[1];
+if (arg('escala')) app.commandLine.appendSwitch('force-device-scale-factor', arg('escala'));
 const out = process.argv.slice(2).find(a => !a.startsWith('-') && !/telas\.js$/.test(a)), tmp = os.tmpdir();
 for (const d of fs.readdirSync(tmp).filter(d => /^2m-telas-\w{6}$/.test(d))) try { fs.rmSync(path.join(tmp, d), { recursive: true, force: true }); } catch {} // a da vez anterior: o Chromium só a solta ao fechar
 const data = fs.mkdtempSync(path.join(tmp, '2m-telas-'));
@@ -42,7 +44,7 @@ async function photo(name, w) {
   await sleep(250); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, name + '.png'), (await w.webContents.capturePage()).toPNG());
 }
 const steps = [];
-const step = (name, fn) => steps.push([name, fn]);
+const step = (name, fn) => { if (name.includes(arg('so') || '')) steps.push([name, fn]); };
 
 step('primeira vez: apresentação aberta; Esc fecha e nada fica na tela', async () => {
   await until('painel', () => on(main())); await until('texto', async () => /perto do relógio/.test(await text(main())));
@@ -135,6 +137,32 @@ step('desenhos por cima do programa: no lugar certo, sem foco, sem barrar clique
     await js(caption(), "document.querySelectorAll('.close').forEach(b => b.click())"); await until('limpar', () => !on(caption()));
   } finally { form.kill(); real.close(); real = null; }
 });
+step('cursor: do tamanho do ponteiro do Windows, com a ponta no pixel do clique, fora das capturas', async () => {
+  const { createCursor } = require('../assistant/cursor'), { scaleFactor } = screen.getPrimaryDisplay();
+  real = helper.start(await helper.build(data), 'desktop', {});
+  const { x, y, sw, sh } = await real.call('shot', { screen: 0, maxW: 100 }); // com --escala, o Electron informa um monitor menor que o de verdade
+  const page = new BrowserWindow({ x, y, width: Math.ceil(sw / scaleFactor), height: Math.ceil(sh / scaleFactor), frame: false, show: false, focusable: false, alwaysOnTop: true, title: 'Fundo de teste' }), cursor = createCursor({ home: () => screen.getCursorScreenPoint() });
+  await page.loadURL('data:text/html,<body style="background:%23f0f">'); page.setAlwaysOnTop(true, 'screen-saver'); page.showInactive();
+  try {
+    const drawn = () => BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Cursor do assistente');
+    // o que não é a cor do fundo perto de p, em pixels reais
+    const look = async (p, r) => {
+      const shot = await real.call('shot', { screen: 0, maxW: 10000 }), img = nativeImage.createFromBuffer(Buffer.from(shot.jpg, 'base64')).crop({ x: p.x - shot.x - r, y: p.y - shot.y - r, width: r * 2, height: r * 2 }), b = img.toBitmap(), box = { left: r, top: r, right: -r, bottom: -r, n: 0 };
+      for (let i = 0; i < b.length; i += 4) if (b[i + 1] > 90 || b[i] < 150 || b[i + 2] < 150) { const x = (i / 4) % (r * 2) - r, y = Math.floor(i / 4 / (r * 2)) - r; box.n++; box.left = Math.min(box.left, x); box.top = Math.min(box.top, y); box.right = Math.max(box.right, x); box.bottom = Math.max(box.bottom, y); }
+      return { ...box, img };
+    };
+    for (let i = 0; i < 4; i++) { // pontos seguidos: nas escalas quebradas, cada um cai numa fração diferente
+      const p = { x: 501 + i * 101, y: 403 + i * 67 }; assert.strictEqual(await cursor.move(p), true); await sleep(350);
+      const k = await js(drawn(), "Number(getComputedStyle(document.documentElement).getPropertyValue('--k'))") * scaleFactor, r = Math.ceil(26 * k);
+      assert.strictEqual((await look(p, r)).n, 0, 'aparece na captura da IA');
+      drawn().setContentProtection(false); await sleep(250); const at = await look(p, r); drawn().setContentProtection(true);
+      if (out) { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, `5e-cursor-${i + 1}.png`), at.img.toPNG()); }
+      const seen = JSON.stringify({ p, k, ...at, img: undefined }), slack = 1 + Math.ceil(k); // a curva do contorno e o JPEG da captura
+      assert.ok(Math.abs(at.left) <= slack && Math.abs(at.top) <= slack, 'a ponta fora do clique: ' + seen);
+      assert.ok(at.bottom >= 17 * k - 2 && at.bottom <= 24 * k + 2 && at.right <= 20 * k + 2, 'fora do tamanho do ponteiro: ' + seen);
+    }
+  } finally { cursor.dispose(); page.destroy(); real.close(); real = null; }
+});
 step('pergunta: número pelo teclado, depois do atalho', async () => {
   say('Relatório'); await until('janelinha', () => on(question()), 7000); assert.ok(!question().isFocused()); await photo('6-pergunta', question());
   globalShortcut.run('Control+Alt+O'); await until('foco', () => question().isFocused()); await until('opção', () => js(question(), "document.activeElement.closest('#options') !== null"));
@@ -216,7 +244,7 @@ app.whenReady().then(async () => {
   const assistant = require('../assistant');
   assistant.init({ cleanEnv: () => ({ ...process.env }), findBin: () => null, isMain: () => false });
   let failed = 0;
-  for (const [name, fn] of steps) try { await fn(); console.log('certo   ' + name); } catch (e) { failed++; console.log(`ERRADO  ${name}\n        ${e.stack.split('\n').slice(0, 3).join('\n        ')}`); if (!s) break; }
+  for (const [name, fn] of steps) try { await fn(); console.log('certo   ' + name); } catch (e) { failed++; console.log(`ERRADO  ${name}\n        ${e.stack.split('\n').slice(0, 3).join('\n        ')}`); if (!s && !arg('so')) break; }
   assistant.dispose();
   setTimeout(() => app.exit(failed ? 1 : 0), 300);
 });

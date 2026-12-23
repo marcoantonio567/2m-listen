@@ -8,13 +8,14 @@
 </head>
 <body aria-hidden="true">
   <div id="fx"></div>
-  <!-- a ponta fica em (0, 0). O desenho é feito em pé e inclinado no fim: duas lâminas, um núcleo e, na cauda, três barras de voz -->
-  <svg id="arrow" width="60" height="60" viewBox="-6 -6 60 60">
+  <!-- a ponta, já com o contorno branco, fica em (0, 0): por isso o desenho desce metade do traço dele. É feito em pé e inclinado no cursor.css:
+       duas lâminas, um núcleo e, na cauda, três barras de voz -->
+  <svg id="arrow">
     <defs>
       <linearGradient id="light" x1="0" y1="0" x2="0" y2="1"><stop class="s1" offset="0"/><stop class="s2" offset=".4"/><stop class="s3" offset="1"/></linearGradient>
       <linearGradient id="dark" x1="0" y1="0" x2="0" y2="1"><stop class="d1" offset="0"/><stop class="d2" offset="1"/></linearGradient>
     </defs>
-    <g transform="rotate(-32) scale(1.08)">
+    <g id="shape"><g transform="translate(0 2.6)">
       <g class="bar"><path d="M-7.6 37V40"/><path d="M-7.6 37V40"/><path d="M-7.6 37V40"/></g>
       <g class="bar"><path d="M0 35V43.5"/><path d="M0 35V43.5"/><path d="M0 35V43.5"/></g>
       <g class="bar"><path d="M7.6 37V40"/><path d="M7.6 37V40"/><path d="M7.6 37V40"/></g>
@@ -24,7 +25,7 @@
       <path fill="url(#dark)" d="M1.2 6L14.4 34.3L5.2 30.2L1.2 19Z"/>
       <path class="rim" d="M1.6 5.6L14.6 33.6"/>
       <path class="core" d="M0 20.5L3.4 28.4L0 27L-3.4 28.4Z"/>
-    </g>
+    </g></g>
   </svg>
   <!-- efeitos, com o ponto da ação em (0, 0). Cada traço é duplo: o escuro por baixo faz o claro aparecer em qualquer fundo -->
   <template id="t-ring"><svg viewBox="-36 -36 72 72">

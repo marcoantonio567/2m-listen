@@ -35,6 +35,13 @@ O app escolhe onde a legenda aparece. Quando a mensagem fala de um elemento espe
 O botão de exportar é este, “Baixar CSV”.
 [apontar] 14
 Um elemento só, e nunca o que não está visível. Diga o nome do elemento na frase, sem descrever onde a legenda está. Se ele só pediu para saber onde algo fica, aponte, sem clicar.
+O app também desenha na tela, por cima dos programas, se você puser uma forma no marcador: [apontar círculo] (um nome, um valor, um ícone), [apontar grifo] ou [apontar sublinhado] (um texto), [apontar retângulo] (um campo, uma área, uma tabela), [apontar seta] (um botão ou item pequeno). Use quando ele pedir para circular, grifar, sublinhar, contornar, marcar ou mostrar, e quando a explicação ficar mais clara com o desenho. Nesse caso:
+- O alvo pode ser também só um trecho de um texto visível (uma palavra, uma frase), copiado exatamente como está na tela, ou uma área da última captura: x1,y1,x2,y2 (dois cantos, justos em volta do que você quer mostrar). Prefira o número, o nome ou o trecho às coordenadas.
+- Uma linha por desenho, até 6. A legenda fica ao lado do primeiro. Exemplo:
+O prazo é 30 de maio, e falta preencher o CPF.
+[apontar grifo] entregar até 30 de maio
+[apontar retângulo] 7
+- É só um desenho do app: some sozinho e no próximo pedido, não muda nada no programa e não aparece nas suas capturas. Nunca desenhe com o mouse nem abra um programa para isso, a não ser que ele queira a marca dentro do arquivo dele. Se ele pedir para tirar o desenho, ele já saiu: só confirme.
 
 Ao terminar uma tarefa:
 - Diga sempre o resultado em uma única frase, concreta: o que ficou feito ou o que você descobriu, e não só “Pronto”. Se não deu certo, diga isso.
@@ -143,7 +150,7 @@ function describe({ title, process, els, texts, more, complete }) {
   return `Janela em foco: ${JSON.stringify(title || '')} [${process || ''}]\nControles:\n${lines.join('\n')}`;
 }
 
-// deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt(), attend(elemento) (opcional: onde vai agir) },
+// deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt(), attend(elemento) (opcional: onde vai agir), acted() (opcional: a tela vai mudar) },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
 //         fast() (modo rápido ligado?), models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), notepad(título, texto), panelOpen() (as configurações estão na tela?), timings (timings.js), permissions (permissions.js) e commands (commands.js), opcionais }
 class Session {
@@ -260,7 +267,7 @@ class Session {
 
   // ------------------------------------------------------------ tempos
   timed(desk) {
-    const stage = { shot: 'captura', list: 'leitura', probe: 'leitura', probeFocus: 'leitura', front: 'leitura', windows: 'leitura', detail: 'leitura', held: 'leitura', still: 'espera' };
+    const stage = { shot: 'captura', list: 'leitura', probe: 'leitura', probeFocus: 'leitura', find: 'leitura', front: 'leitura', windows: 'leitura', detail: 'leitura', held: 'leitura', still: 'espera' };
     return { ...desk, call: (op, args) => this.clock(stage[op] || 'acao', desk.call(op, args)) };
   }
   clock(stage, promise) { return this.time ? this.time.clock(stage, promise) : promise; }
@@ -928,23 +935,32 @@ class Session {
   }
   // o que a IA disse ao usuário: resultado, pergunta ou sugestão
   told(said) {
-    const mark = offers.pointed(said), { text, offer } = offers.split(mark.said), about = this.about(mark.ref);
+    const mark = offers.pointed(said), { text: written, offer } = offers.split(mark.said), about = this.about(mark.ref);
+    const marks = (mark.marks || []).map(m => ({ shape: m.shape, about: m.ref === mark.ref ? about : this.about(m.ref) })).filter(m => m.about); // o que desenhar (marks.js)
+    const text = written || (marks.length ? 'É aqui.' : '');
     this.asked = !offer && /\?["”»)]*\s*$/.test(text);
     if (offer || this.asked) this.withdraw(); // o “sim” é para a última pergunta feita
     if (offer && !this.interrupting) this.suggest(offer); // a de um pedido interrompido não vale
     if (this.trail) this.trail.question = text.slice(-300);
     if (text) this.lastReply = text;
-    if (text) this.emit({ type: 'reply', text, ...(offer && this.offer ? { offer: true } : {}), ...(about ? { about } : {}) });
+    if (text) this.emit({ type: 'reply', text, ...(offer && this.offer ? { offer: true } : {}), ...(about ? { about } : {}), ...(marks.length ? { marks } : {}) });
   }
   // de que elemento a mensagem fala, com o que se sabe dele agora; onde ele está mesmo, só locate() confere
   about(ref) {
     if (!ref) return null;
-    if (typeof ref === 'object') { try { return { ...this.point(ref.x, ref.y), w: 32, h: 32, title: this.shots.title }; } catch { return null; } }
+    if (typeof ref === 'object') { try { return { ...this.region(ref), title: this.shots.title }; } catch { return null; } }
     const el = /^\d+$/.test(ref) ? this.els[ref - 1] : only(this.els.filter(e => same(e.name) === same(ref)));
     return el ? { name: el.name, type: el.type, hwnd: el.hwnd, x: el.x, y: el.y, w: el.w, h: el.h } : /^\d+$/.test(ref) ? null : { name: ref };
   }
+  // um ponto da captura, ou a área entre dois cantos dela → { x, y (centro), w, h } em pixels reais
+  region({ x, y, x2, y2 }) {
+    if (x2 == null) return { ...this.point(x, y), w: 32, h: 32 };
+    const { w, h } = this.shots || {}, a = this.point(Math.min(x, x2), Math.min(y, y2)), b = this.point(Math.min(Math.max(x, x2), w - 1), Math.min(Math.max(y, y2), h - 1));
+    return { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2), w: Math.max(1, b.x - a.x), h: Math.max(1, b.y - a.y) };
+  }
   // O elemento na tela neste momento: { x, y (centro), w, h } em pixels reais, ou null. Na dúvida, null: apontar para o lugar errado é pior que não apontar.
-  async locate(about) {
+  // Um trecho de texto pode ocupar mais de uma linha: parts traz cada pedaço. read: a leitura dos controles, para vários elementos usarem a mesma.
+  async locate(about, read = () => this.list(600)) {
     const desk = this.desk, avoid = this.d.overlay.hwnd();
     if (!desk) return null;
     try {
@@ -953,11 +969,20 @@ class Session {
         const at = await desk.call('probe', { x: about.x, y: about.y, name: about.name, type: about.type });
         if (at.match && at.hwnd === about.hwnd) return about;
       }
-      if (!same(about.name)) return null;
-      const { els, texts = [], textAt = [] } = await this.list(600), hits = els.filter(e => same(e.name) === same(about.name) && (!about.type || e.type === about.type));
+      const want = same(String(about.name || '').slice(0, 100)); // o helper.cs corta os nomes aí
+      if (!want) return null;
+      const box = ([x, y, w, h]) => ({ x, y, w, h });
+      const { els, texts = [], textAt = [] } = await read(), hits = els.filter(e => same(e.name) === want && (!about.type || e.type === about.type));
       if (hits.length || about.type) return only(hits);
-      const lines = texts.flatMap((t, i) => (same(t) === same(about.name) ? [textAt[i]] : [])); // um texto da tela, que não é controle
-      return lines.length === 1 && lines[0] ? { x: lines[0][0], y: lines[0][1], w: lines[0][2], h: lines[0][3] } : null;
+      const lines = texts.flatMap((t, i) => (same(t) === want ? [textAt[i]] : [])); // um texto da tela, que não é controle
+      if (lines.length) return lines.length === 1 && lines[0] ? box(lines[0]) : null;
+      // um trecho de um texto maior: o próprio programa diz onde ele está
+      const { count = 0, rects = [] } = await desk.call('find', { text: about.name, avoid, limit: 600 });
+      if (count > 1) return null;
+      if (count) return { ...around(rects.map(box)), ...(rects.length > 1 ? { parts: rects.map(box) } : {}) };
+      // o programa não separa os trechos: vale o único controle, ou texto curto, em que ele está
+      const holds = (t) => within(same(t), want), inside = [...els.filter(e => !e.password && (holds(e.name) || holds(e.value))), ...texts.flatMap((t, i) => (holds(t) ? [textAt[i] && box(textAt[i])] : []))];
+      return inside.every(Boolean) ? only(inside) : null;
     } catch { return null; }
   }
   // Os passos deram certo e a frase final veio junto com eles: o usuário não espera a IA responder só para repeti-la.
@@ -1149,6 +1174,7 @@ class Session {
 
   async act(op, args, check) {
     let r;
+    this.d.overlay.acted?.(); // o que está desenhado deixa de valer
     // o usuário está com um botão do mouse apertado (arrastando algo, ou clicando em Interromper), ou ainda não soltou o Ctrl+Alt com que permitiu a ação: espera ele soltar
     for (let i = 0; ; i++) {
       check();
@@ -1453,6 +1479,18 @@ class Session {
   }
 }
 
+// a palavra (ou frase) inteira dentro de um texto: “ana” não está em “semana”
+function within(text, piece) {
+  const solid = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
+  for (let i = text.indexOf(piece); i >= 0; i = text.indexOf(piece, i + 1))
+    if (!(solid(text[i - 1]) && solid(piece[0])) && !(solid(text[i + piece.length]) && solid(piece.at(-1)))) return true;
+  return false;
+}
+// o menor retângulo com todos dentro; x e y são o centro
+function around(boxes) {
+  const l = Math.min(...boxes.map(b => b.x - b.w / 2)), t = Math.min(...boxes.map(b => b.y - b.h / 2)), r = Math.max(...boxes.map(b => b.x + b.w / 2)), b = Math.max(...boxes.map(b => b.y + b.h / 2));
+  return { x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t };
+}
 // O único controle entre os achados. Um dentro do outro (o link dentro do item da lista) conta como um só: vale o de dentro.
 function only(hits) {
   if (hits.length < 2) return hits[0] || null;

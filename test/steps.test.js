@@ -234,6 +234,57 @@ test('texto da tela que não é controle também dá para apontar', async () => 
   assert.strictEqual(await s.locate({ name: 'Total' }), null); // aparece duas vezes
   s.stop();
 });
+test('desenho: cada forma vai com o seu elemento, e o que não existe fica de fora', async () => {
+  const { s, events } = make(), last = () => events.filter(e => e.type === 'reply').at(-1);
+  await s.say('mostre onde preencher');
+  s.told('Preencha o nome e envie.\n[apontar retângulo] 1\n[apontar seta] Enviar\n[apontar círculo] 99');
+  assert.strictEqual(last().text, 'Preencha o nome e envie.');
+  assert.deepStrictEqual(last().marks.map(m => [m.shape, m.about.name]), [['retangulo', 'Nome'], ['seta', 'Enviar']]); assert.strictEqual(last().about, last().marks[0].about);
+  s.told('[apontar círculo] 3'); assert.strictEqual(last().text, 'É aqui.'); // só o desenho: a legenda ainda diz algo
+  s.told('Pronto.\n[apontar] 3'); assert.strictEqual(last().marks, undefined);
+  s.stop();
+});
+test('um trecho de um texto: o programa diz onde está; repetido, não adivinha', async () => {
+  let found = { count: 1, rects: [[500, 60, 200, 18], [340, 84, 80, 18]] };
+  const list = { hwnd: 7, title: 'Janela', process: 'app', els: [el('Prazo do contrato', 'Edit', 1)], texts: ['Mariana e Ana assinam', 'Saldo', 'Saldo'], textAt: [[300, 200, 180, 16], null, null], complete: true };
+  const { s, calls } = make({ over: { list: () => list, find: () => found } });
+  assert.deepStrictEqual(await s.locate({ name: 'até 30 de maio' }), { x: 450, y: 72, w: 300, h: 42, parts: [{ x: 500, y: 60, w: 200, h: 18 }, { x: 340, y: 84, w: 80, h: 18 }] });
+  assert.strictEqual(calls.find(c => c[0] === 'find')[1].text, 'até 30 de maio');
+  found = { count: 2, rects: [[1, 1, 9, 9]] }; assert.strictEqual(await s.locate({ name: 'Ana' }), null);
+  // o programa não separa os trechos: o único texto em que a palavra está inteira
+  found = { count: 0, rects: [] };
+  assert.deepStrictEqual(await s.locate({ name: 'ana' }), { x: 300, y: 200, w: 180, h: 16 });
+  assert.strictEqual((await s.locate({ name: 'contrato' })).y, 100);
+  assert.strictEqual(await s.locate({ name: 'aria' }), null); // pedaço de palavra
+  assert.strictEqual(await s.locate({ name: 'Saldo' }), null); // dois iguais
+  const n = calls.filter(c => c[0] === 'find').length; await s.locate({ name: 'Prazo do contrato' }); assert.strictEqual(calls.filter(c => c[0] === 'find').length, n); // um controle: nem procura
+  s.stop();
+});
+test('vários desenhos usam a mesma leitura da tela', async () => {
+  const { s, ops } = make(); let list = null; const read = () => list = list || s.list(600);
+  assert.strictEqual((await s.locate({ name: 'Nome' }, read)).y, 100); assert.strictEqual((await s.locate({ name: 'Enviar' }, read)).y, 300);
+  assert.strictEqual(ops().filter(o => o === 'list').length, 1);
+  s.stop();
+});
+test('área da captura vira pixels reais, em qualquer monitor e escala, com os cantos em qualquer ordem', async () => {
+  const { s, events } = make({ over: { shot: () => ({ jpg: 'x', w: 1000, h: 500, x: -2560, y: 200, sw: 2500, sh: 1250, screens: 2, title: 'Janela' }) } }), last = () => events.filter(e => e.type === 'reply').at(-1);
+  await s.say('circule o total'); await s.runTool('ver_tela', {});
+  for (const at of ['100,40,300,80', '300,80,100,40']) {
+    s.told('É este.\n[apontar círculo] ' + at);
+    assert.deepStrictEqual(last().marks[0].about, { x: -2060, y: 350, w: 500, h: 100, title: 'Janela' });
+  }
+  assert.deepStrictEqual(await s.locate(last().about), last().about);
+  s.told('Tudo.\n[apontar retângulo] 0,0,1000,500'); assert.ok(last().marks[0].about.w >= 2490); // a borda da captura vale
+  s.told('É este.\n[apontar círculo] 1200,40,1300,80'); assert.strictEqual(last().marks, undefined); // fora dela
+  s.stop();
+});
+test('ao agir, avisa que o desenho deixou de valer; ao só olhar, não', async () => {
+  const { s, claude } = make(); let n = 0; s.d.overlay.acted = () => n++;
+  try {
+    await s.say('clique em próximo'); await s.runTool('ver_tela', {}); assert.strictEqual(n, 0);
+    const r = await claude.act({ acao: 'clicar', alvo: 4 }); assert.ok(!r.isError); assert.ok(n > 0);
+  } finally { s.stop(); }
+});
 test('ponto da captura só vale na mesma janela; e a legenda fica sabendo onde a ação vai ser', async () => {
   const seen = [], { s, st, events, claude } = make({ over: { shot: () => ({ jpg: 'x', w: 1000, h: 500, x: 0, y: 0, sw: 2000, sh: 1000, screens: 1, title: 'Janela' }) } });
   s.d.overlay.attend = e => seen.push(e);

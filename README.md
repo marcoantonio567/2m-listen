@@ -46,6 +46,8 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   A sessão também acaba depois de 10 minutos sem uso.
 - **Legenda**: o que o assistente tem a dizer, o que ele está ouvindo e o que está fazendo aparece por cima dos programas, sem tirar o foco deles e sempre inteiro dentro da tela.
   - **Sobre um elemento** (“onde fica o botão de exportar?”, um campo que falta preencher, um erro): aparece ao lado dele, sem cobri-lo. O app confere se ele ainda está na tela; se não achar, ou se houver dois iguais, a mensagem aparece como as outras.
+  - **Desenhos na tela** (“circule o nome do cliente”, “grife o prazo”, “sublinhe o total”, “faça um retângulo em volta do CPF”, “aponte o botão com uma seta”): por cima dos programas, sem tirar o foco nem impedir os cliques, e fora das capturas que vão para a IA. O assistente também desenha quando ajuda a explicar, até 6 de uma vez, num controle, num trecho de texto ou numa área da tela.
+    Somem com o tempo de leitura (de 8 a 30 segundos), no próximo pedido, quando o assistente age e quando o que eles mostram sai do lugar (você rolou a página ou trocou de janela). O que não for achado, ou aparecer duas vezes, não é desenhado. Num desenho feito por área da captura, rolar a página não é percebido: ele sai pelos outros motivos.
   - **Nas outras mensagens**: fica onde tapa menos conteúdo, no monitor em que está o mouse; com tudo livre, embaixo, no centro. Evita o mouse e o ponto em que o assistente acabou de agir, e sai da frente quando ele vai agir debaixo dela.
   - Fora da sessão o app não olha a tela: os avisos aparecem embaixo, no centro, ou em outro canto se o mouse estiver ali.
 
@@ -133,9 +135,10 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache 2.0), com o idioma fixo em `LANGUAGE`.
 - `vendor/` e `scripts/voz.js`: uma DLL oficial da sherpa-onnx mais nova que a do npm, necessária para esse modelo e posta no lugar pelo `npm install`. Saem quando houver uma versão nova no npm. `assistant/pt.js`: erros em inglês viram avisos em português.
 - `assistant/phrase.js`: quando a frase terminou, se está completa e as opções da janelinha. `assistant/ask.html`, `ask-ui.js` e `ask.css`: a janelinha.
-- `assistant/offer.js`: separa o resultado da sugestão de próximo passo e do elemento apontado (`[apontar]`) e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
+- `assistant/offer.js`: separa o resultado da sugestão de próximo passo e do que é apontado ou desenhado (`[apontar]`, `[apontar círculo]`) e reconhece o “sim” e o “não”. O tempo para responder é `OFFER_MS`, em `assistant/session.js`.
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/approve-keys.js`: Enter e Esc na confirmação. `assistant/cursor.js`: a seta na tela.
+- `assistant/marks.js`: as formas desenhadas na tela, só as contas. `assistant/draw.js`: as janelas em que elas aparecem, uma por monitor. `assistant/draw.html`, `draw-ui.js` e `draw.css`: a página.
 - `assistant/update.js`: a atualização. No app instalado, pelo repositório de downloads (`electron-updater`); na pasta, pelo Git (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
 - `electron-builder.yml` e `build/`: o instalador e as imagens dele. `npm run empacotar` gera `dist/2M-Listen-Instalador.exe`.
 - **Publicar uma versão**: faça o push na `main`. O GitHub (`.github/workflows/publicar.yml`) roda os testes, monta o instalador e publica em [2m-listen-downloads](https://github.com/marcoantonio567/2m-listen-downloads), que é público; o código continua privado. Mudanças só no README ou em `test/` não publicam.

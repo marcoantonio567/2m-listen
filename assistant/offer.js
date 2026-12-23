@@ -1,6 +1,7 @@
 // O próximo passo que a IA sugere ao terminar uma tarefa, e a resposta do usuário a ele.
 // Aqui ficam só as regras de texto (testadas em test/offer.test.js); quem espera a resposta e barra as ações até lá é o session.js.
 const { norm, LEADING } = require('./phrase');
+const { shapeOf } = require('./marks');
 
 const MARK = /\s*\[sugest[ãa]o\][\s:]*/i;
 const INFINITIVE = /^(?!quer\s)\p{L}+(?:ar|er|ir|or|ôr)(?:-\p{L}+)?(?=\s|$)/iu;
@@ -15,14 +16,21 @@ function split(said) {
   return { text: [result.trim(), ask].filter(Boolean).join(' '), offer };
 }
 
-// O elemento de que a mensagem fala: “[apontar] 12”, “[apontar] Salvar” ou “[apontar] 640,300”, em qualquer linha. O marcador nunca aparece na tela.
-// → { said: o texto sem ele, ref: '' | '12' | 'Salvar' | { x, y } }
-const POINT = /\s*\[apontar\][ \t:]*([^\n[]*)\n?/gi;
+// O elemento de que a mensagem fala: “[apontar] 12”, “[apontar] Salvar”, “[apontar] 640,300” ou, uma área, “[apontar] 640,300,820,340”, em qualquer
+// linha. Com uma forma (“[apontar círculo] 12”), ela é desenhada em volta dele (marks.js). O marcador nunca aparece na tela.
+// → { said: o texto sem ele, ref: o primeiro, '' | '12' | 'Salvar' | { x, y } | { x, y, x2, y2 }, marks: [{ shape, ref }], só se houver }
+const POINT = /\s*\[apontar\b([^\]\n]*)\][ \t:]*([^\n[]*)\n?/gi, MAX_MARKS = 6;
 function pointed(said) {
   let ref = '';
-  const rest = String(said).replace(POINT, (all, what) => { ref = ref || what.trim().replace(/^["“”']+|["“”'.]+$/g, '').slice(0, 100); return '\n'; });
-  const at = /^(\d+)\s*[,;x]\s*(\d+)$/.exec(ref);
-  return { said: rest.trim(), ref: at ? { x: +at[1], y: +at[2] } : ref };
+  const marks = [], rest = String(said).replace(POINT, (all, shape, what) => {
+    what = what.trim().replace(/^["“”']+|["“”'.]+$/g, '').slice(0, 300);
+    const n = /^\d+(?:\s*[,;x]\s*\d+)+$/.test(what) ? what.match(/\d+/g).map(Number) : [];
+    const one = n.length === 2 ? { x: n[0], y: n[1] } : n.length === 4 ? { x: n[0], y: n[1], x2: n[2], y2: n[3] } : what;
+    ref = ref || one;
+    if (one && shapeOf(shape) && marks.length < MAX_MARKS) marks.push({ shape: shapeOf(shape), ref: one });
+    return '\n';
+  });
+  return { said: rest.trim(), ref, ...(marks.length ? { marks } : {}) };
 }
 
 // Só aceita com um “sim” claro: “ok” e “beleza” também se dizem só por ter visto o resultado.

@@ -1,0 +1,15 @@
+/* as mesmas cores do cursor (cursor.css). Cada traço é duplo: o escuro por baixo faz o claro aparecer em qualquer fundo */
+:root { --lit: #c8ff2e; --ink: #0b0f16; }
+html, body { margin: 0; overflow: hidden; background: transparent; }
+body { opacity: 0; transition: opacity .18s; }
+body.on { opacity: 1; }
+svg { display: block; position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.under { stroke: var(--ink); stroke-width: 6; }
+.line { stroke: var(--lit); stroke-width: 3; }
+/* o grifo deixa ler o texto, em fundo claro ou escuro */
+.fill { fill: var(--lit); fill-opacity: .36; stroke: var(--lit); stroke-width: 1; stroke-opacity: .8; }
+/* o traço corre, como se fosse feito na hora: chama a atenção para o lugar (pathLength = 1, em draw-ui.js) */
+.under, .line { stroke-dasharray: 1; animation: trace .45s ease-out; }
+@keyframes trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .under, .line { animation: none; } body { transition: none; } }

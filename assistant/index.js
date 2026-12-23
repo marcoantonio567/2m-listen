@@ -8,6 +8,8 @@ const { Session } = require('./session');
 const { Messages, fromEvent, live } = require('./messages');
 const { choose, stay, over, has, grow, big } = require('./place');
 const { createCursor, protect } = require('./cursor');
+const { createDrawings } = require('./draw');
+const { lifetime } = require('./marks');
 const { createTray } = require('./tray');
 const { Cues } = require('./cues');
 const { Recipes } = require('./recipes');
@@ -69,6 +71,7 @@ function put(w, bounds) {
   w.setBounds(bounds);
   if (w.isVisible()) return;
   w.showInactive();
+  w.moveTop(); // acima também dos programas que ficam sempre visíveis, e dos desenhos
   protect(w);
   w.setIgnoreMouseEvents(passing); // nesta ordem: ignorar o mouse antes de mostrar a faria sair nas capturas
 }
@@ -134,7 +137,8 @@ function arrange() {
     if (msg && moveMsg && now && !target && shown(w) && has(w.getBounds(), mouse)) moveMsg = false; // o usuário está nela
     const again = msg && moveMsg, id = msg && target ? screen.getDisplayMatching(target).id : now && !again ? now.id : here();
     const area = displayOf(id).workArea, s = name === 'card' ? { ...size, height: Math.min(size.height, Math.round(area.height * .7)) } : size;
-    let r = now && now.id === id ? stay(now.place, s, area, others) : null;
+    const drawn = msg ? drawings.at(id).filter(b => !big(b, area)) : []; // a legenda não tapa o que ela mesma está mostrando
+    let r = now && now.id === id ? stay(now.place, s, area, [...others, ...drawn]) : null;
     if (!r || again) {
       if (active() && !(view?.id === id && Date.now() - view.at < FRESH_MS)) { // olha a tela e volta aqui; até lá, fica onde está
         look(id);
@@ -142,7 +146,8 @@ function arrange() {
         if (shown(w)) others.push(w.getBounds());
         continue;
       }
-      const best = choose(s, area, { target: msg && target, attention, mouse, map: view?.id === id ? view.map : null, others });
+      const o = { target: msg && target, attention, mouse, map: view?.id === id ? view.map : null }, free = drawn.length ? choose(s, area, { ...o, others: [...others, ...drawn] }) : null;
+      const best = free && free.rect.height >= s.height ? free : choose(s, area, { ...o, others });
       if (msg) moveMsg = false;
       if (msg && messages.items.length > 1 && (!best || best.rect.height < s.height)) return messages.dropOldest(); // a página mede de novo
       if (!best) { delete places[name]; if (name !== 'card') hide(w); continue; }
@@ -279,20 +284,66 @@ function tickMessages() {
 let round = 0; // muda quando o que foi dito antes deixa de valer
 const LOCATE_MS = 1000;
 function announce(ev) {
-  if (ev.type === 'offerOver') { round++; return messages.keep(m => !m.offer); } // o que está na tela é o que o “sim” aceita
-  if (ev.type === 'log' && ev.kind === 'usuario') { round++; attention = null; moveMsg = true; return messages.clear(); } // pedido novo: o que foi dito antes já passou
-  if (ev.type === 'stopped') { round++; attention = null; messages.clear(); }
+  if (ev.type === 'offerOver') { round++; erase(); return messages.keep(m => !m.offer); } // o que está na tela é o que o “sim” aceita
+  if (ev.type === 'log' && ev.kind === 'usuario') { round++; erase(); attention = null; moveMsg = true; return messages.clear(); } // pedido novo: o que foi dito antes já passou
+  if (ev.type === 'stopped') { round++; erase(); attention = null; messages.clear(); }
   const m = fromEvent(ev);
-  if (m && ev.about) pointAt(m, ev.about); else if (m) say(m);
+  if (m && (ev.about || ev.marks)) pointAt(m, ev.about, ev.marks); else if (m) say(m);
   if (ev.type === 'stopped') showUpdate();
 }
 function say(m) { moveMsg = true; view = null; messages.add(m); }
 // A mensagem fala de um elemento: confere onde ele está antes de mostrá-la, para ela já surgir ao lado dele. Se não achar, aparece como as outras.
-async function pointAt(m, about) {
-  const mine = round, at = await Promise.race([session.locate(about), new Promise(r => setTimeout(r, LOCATE_MS))]).catch(() => null);
+// marks: o que desenhar na tela (marks.js), [{ shape, about }]. O que não for achado não é desenhado; a legenda fica ao lado do primeiro.
+async function pointAt(m, about, marks = []) {
+  let clean = wipes;
+  const mine = round, late = new Promise(r => setTimeout(r, Math.min(3000, LOCATE_MS + 500 * marks.length)));
+  let list = null;
+  const read = () => list = list || session.list(600), spots = new Map(); // uma leitura da tela serve para todos
+  for (const a of [about, ...marks.map(x => x.about)]) if (a && !spots.has(a)) spots.set(a, Promise.race([session.locate(a, read), late]).catch(() => null));
+  for (const [a, p] of spots) spots.set(a, await p);
   if (mine !== round) return;
-  const target = at && toRect(at);
-  say(target && !tooBig(target) ? { ...m, target } : m);
+  if (clean === wipes) { erase(); clean = wipes; } // o desenho da mensagem anterior dá lugar ao desta
+  const found = marks.filter(x => spots.get(x.about)), first = about || found[0]?.about;
+  let target = spots.get(first) && toRect(spots.get(first)), drawn = false;
+  if (found.length && clean === wipes) { // se ele já agiu enquanto isso, a tela é outra
+    const areas = await drawings.show(found.map(({ shape, about: a }) => ({ shape, parts: (spots.get(a).parts || [spots.get(a)]).map(toRect) })), { look: contents }).catch((e) => { console.error('desenho na tela:', e.message); return []; });
+    if (mine !== round) return erase();
+    drawn = areas.some(Boolean);
+    for (const w of [msgWin, askWin, overlay]) if (shown(w)) w.moveTop(); // o que se lê e se clica fica por cima
+    const i = found.findIndex(x => x.about === first);
+    if (areas[i] && areas[i].shape !== 'seta') target = areas[i].bounds; // ao lado do desenho, e não em cima dele
+    if (drawn) keepDrawn(lifetime(m.ms), found.map(x => [x.about, spots.get(x.about)]));
+  }
+  say({ ...m, ...(target && !tooBig(target) ? { target } : {}), ...(drawn ? { drawn } : {}) });
+}
+
+// ---------------------------------------------------------------- desenhos na tela
+// Somem com o tempo, no próximo pedido, quando o assistente age ou quando o que eles mostram sai do lugar (rolou a página, trocou de janela):
+// um círculo em volta da coisa errada é pior que nenhum.
+const drawings = createDrawings({ popup });
+const WATCH_MS = 1000;
+let drawnFor = null, wipes = 0;
+function erase() { drawnFor = null; wipes++; if (drawings.on) { drawings.clear(); arrange(); } }
+const contents = async (d) => {
+  const b = d.bounds, r = await desk('detail', screen.dipToScreenPoint({ x: b.x + Math.round(b.width / 2), y: b.y + Math.round(b.height / 2) }), LOOK_MS);
+  return r?.cells ? { cols: r.cols, rows: r.rows, cells: r.cells, bounds: b } : null;
+};
+async function keepDrawn(ms, spots) {
+  const mine = drawnFor = {}, end = Date.now() + ms;
+  for (let missing = 0; drawnFor === mine;) {
+    await new Promise(r => setTimeout(r, Math.min(WATCH_MS, Math.max(0, end - Date.now()))));
+    if (drawnFor !== mine) return;
+    if (Date.now() >= end || !active()) return erase();
+    if (session.state === 'trabalhando') continue; // não disputa o auxiliar com a tarefa; se ele agir, o desenho sai (acted)
+    let list = null, moved = false, gone = false;
+    const read = () => list = list || session.list(600);
+    for (const [about, was] of spots) {
+      const now = await session.locate(about, read);
+      if (!now) gone = true; else if (Math.abs(now.x - was.x) > 4 || Math.abs(now.y - was.y) > 4) moved = true;
+    }
+    missing = gone ? missing + 1 : 0; // uma vez só pode ser o programa que demorou a responder
+    if (drawnFor === mine && (moved || missing > 1)) return erase();
+  }
 }
 const openNote = (title, text) => notes.show(title, text);
 // a legenda só pode isto; confirmações são só na janela principal
@@ -300,7 +351,7 @@ const messageActions = {
   ready: () => sendMessages(),
   size: (w, h) => { if (w > 0 && h > 0) { msgSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
   hover: () => { msgHover = true; },
-  dismiss: (id) => { const m = messages.items.find(x => x.id === id); if (session && m?.offer) session.decline(); messages.dismiss(id); },
+  dismiss: (id) => { const m = messages.items.find(x => x.id === id); if (session && m?.offer) session.decline(); if (m?.drawn) erase(); messages.dismiss(id); },
   accept: (id) => { if (session?.offer?.open && messages.items.some(m => m.id === id && m.offer)) session.say('sim'); },
   interrupt: () => session && session.interrupt(),
   note: async (id) => {
@@ -506,7 +557,8 @@ function startSession() {
       },
       userAt: () => { const p = screen.getCursorScreenPoint(); return onWindows([p]) ? `${p.x},${p.y}` : ''; },
       attend,
-      owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd),
+      acted: erase,
+      owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd) || drawings.owns(hwnd),
     },
     cursor,
     notepad: openNote,
@@ -616,8 +668,7 @@ function init(d) {
     cfg.enabled = !!c.enabled; cfg.model = ['sonnet', 'opus', 'haiku', ''].includes(c.model) ? c.model : 'sonnet';
     saveCfg(); setEnabled(cfg.enabled);
   });
-  screen.on('display-metrics-changed', arrange);
-  screen.on('display-removed', arrange);
+  for (const change of ['display-metrics-changed', 'display-removed']) screen.on(change, () => { erase(); arrange(); });
   updater = app.isPackaged ? new Installed({ feed: require('electron-updater').autoUpdater, running: app.getVersion(), onChange: onUpdate })
     : new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
   setEnabled(cfg.enabled);
@@ -634,6 +685,7 @@ function dispose() {
   tray = null;
   for (const key of [LISTEN_KEY, PANEL_KEY]) globalShortcut.unregister(key);
   cursor.dispose();
+  drawings.dispose();
 }
 const visible = () => !!overlay && !overlay.isDestroyed();
 

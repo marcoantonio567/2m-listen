@@ -99,6 +99,42 @@ step('a legenda surge ao lado do elemento apontado, sai da frente das ações e 
     }
   } finally { form?.kill(); page.destroy(); real.close(); real = null; }
 });
+step('desenhos por cima do programa: no lugar certo, sem foco, sem barrar cliques, fora das capturas; somem no próximo pedido e se o elemento sai do lugar', async () => {
+  real = helper.start(await helper.build(data), 'desktop', {});
+  const drawing = () => BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Desenho do assistente' && w.isVisible());
+  // o primeiro Show não aparece: o processo foi aberto oculto. O botão conta os cliques no título
+  const form = spawn('powershell.exe', ['-NoProfile', '-Command', "Add-Type -A System.Windows.Forms; $f = New-Object Windows.Forms.Form -Property @{ Text = 'Teste de desenho'; Left = 200; Top = 150; Width = 760; Height = 420; StartPosition = 'Manual'; TopMost = $true }; $b = New-Object Windows.Forms.Button -Property @{ Text = 'Salvar agora'; Left = 60; Top = 60; Width = 140; Height = 32 }; $b.Add_Click({ $f.Text = 'Teste de desenho clicado' }); $f.Controls.Add($b); $f.Controls.Add((New-Object Windows.Forms.RichTextBox -Property @{ Text = 'O cliente Mariana deve entregar os documentos ate 30 de maio, nesta semana. Ana assina.'; Left = 60; Top = 140; Width = 330; Height = 90; Font = New-Object Drawing.Font('Arial', 12) })); $f.Controls.Add((New-Object Windows.Forms.TextBox -Property @{ Text = 'Campo'; Left = 60; Top = 270; Width = 200; AccessibleName = 'CPF' })); $f.Show(); $f.Hide(); $f.Show(); [Windows.Forms.Application]::Run($f)"], { windowsHide: true, stdio: 'ignore' });
+  const front = () => real.call('front', { avoid: 0 }), find = (t) => real.call('windows', { avoid: 0 }).then(r => r.windows.find(w => w.title.startsWith(t)));
+  const shot = async (name) => { if (!out) return; const all = [drawing(), caption()].filter(on); for (const w of all) w.setContentProtection(false); await sleep(500); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, name + '.jpg'), Buffer.from((await real.call('shot', { screen: 0, maxW: 1920 })).jpg, 'base64')); for (const w of all) w.setContentProtection(true); };
+  // o retângulo da janela do desenho contém o elemento, em pixels reais
+  const holds = (e) => { const b = drawing().getBounds(), p = screen.dipToScreenPoint({ x: b.x, y: b.y }), q = screen.dipToScreenPoint({ x: b.x + b.width, y: b.y + b.height }); return p.x <= e.x - e.w / 2 + 2 && p.y <= e.y - e.h / 2 + 2 && q.x >= e.x + e.w / 2 - 2 && q.y >= e.y + e.h / 2 - 2; };
+  try {
+    const hwnd = await until('formulário', async () => { const w = await find('Teste de desenho'); return w && (await real.call('activate', { hwnd: w.hwnd })).active && w.hwnd; }, 15000);
+    const button = await until('botão', () => s.locate({ name: 'Salvar agora' }), 8000), date = await until('trecho', () => s.locate({ name: '30 de maio' }), 8000);
+    assert.ok(date.w < 130 && date.h < 60, 'o trecho, e não o texto todo: ' + JSON.stringify(date)); assert.strictEqual((await s.locate({ name: 'Ana' })).parts, undefined);
+    const area = await real.call('shot', { screen: 0, maxW: 10000 });
+    const focus = () => real.call('probeFocus', {}).then(r => [r.hwnd, r.type, r.name].join()), before = await focus();
+    s.told('O prazo é 30 de maio. Falta o CPF, e depois é só salvar.\n[apontar grifo] 30 de maio\n[apontar círculo] Mariana\n[apontar sublinhado] Ana assina\n[apontar retângulo] CPF\n[apontar seta] Salvar agora');
+    await until('desenho e legenda', () => drawing() && on(caption())); await sleep(600);
+    assert.strictEqual(await js(drawing(), "document.querySelectorAll('.line').length + document.querySelectorAll('.fill').length"), 5); assert.ok(holds(date));
+    await sleep(1500); // já conferiu de novo onde cada um está: procurar um texto não pode mexer no foco nem na ordem das janelas
+    const now = await front(); assert.strictEqual(now.hwnd, hwnd, 'na frente está “' + now.title + '” (' + now.process + '): não troque de janela durante o teste'); assert.strictEqual(await focus(), before, 'o foco mudou de campo');
+    const order = (await real.call('windows', { avoid: 0 })).windows.map(w => w.title); for (const t of ['Desenho do assistente', 'Mensagem do assistente']) assert.ok(order.indexOf(t) >= 0 && order.indexOf(t) < order.indexOf('Teste de desenho'), t + ' atrás do programa: ' + order.slice(0, 6));
+    await shot('5c-desenhos'); assert.ok(s.d.overlay.owns(Number(drawing().getNativeWindowHandle().readBigUInt64LE())));
+    const size = (r) => nativeImage.createFromBuffer(Buffer.from(r.jpg, 'base64')), withIt = size(await real.call('shot', { screen: 0, maxW: 10000 })), was = size(area), crop = { x: Math.round(date.x - date.w / 2 - area.x), y: Math.round(date.y - date.h / 2 - area.y), width: date.w, height: date.h };
+    const a = withIt.crop(crop).toBitmap(), b = was.crop(crop).toBitmap(); let same = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) < 40) same++;
+    assert.ok(same / (a.length / 4) > .95, 'o desenho aparece na captura da IA');
+    s.say('qual é o total?'); await until('sumir no próximo pedido', () => !drawing()); s.interrupt(); s.state = 'pronta'; s.interrupting = 0; s.stopping = false; s.emitStatus();
+    // o clique do usuário atravessa o desenho
+    s.told('É este.\n[apontar círculo] Salvar agora'); await until('círculo', () => drawing()); await sleep(200); assert.ok(holds(button)); await shot('5d-circulo');
+    await real.call('click', { x: button.x, y: button.y, button: 'esquerdo', count: 1, avoid: 0 }); await until('clique', () => find('Teste de desenho clicado'));
+    assert.ok(drawing()); s.d.overlay.acted(); await until('sumir quando ele age', () => !drawing());
+    // o usuário arrasta a janela: o que estava circulado não está mais ali
+    s.told('É este.\n[apontar retângulo] CPF'); await until('retângulo', () => drawing()); await real.call('drag', { x: button.x + 200, y: button.y - 77, x2: button.x + 320, y2: button.y - 20, avoid: 0 }); await until('sumir quando sai do lugar', () => !drawing(), 6000);
+    s.told('É este.\n[apontar círculo] Zebra'); await until('legenda', async () => on(caption()) && /É este/.test(await text(caption()))); assert.ok(!drawing());
+    await js(caption(), "document.querySelectorAll('.close').forEach(b => b.click())"); await until('limpar', () => !on(caption()));
+  } finally { form.kill(); real.close(); real = null; }
+});
 step('pergunta: número pelo teclado, depois do atalho', async () => {
   say('Relatório'); await until('janelinha', () => on(question()), 7000); assert.ok(!question().isFocused()); await photo('6-pergunta', question());
   globalShortcut.run('Control+Alt+O'); await until('foco', () => question().isFocused()); await until('opção', () => js(question(), "document.activeElement.closest('#options') !== null"));

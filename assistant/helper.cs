@@ -17,6 +17,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 using Windows.Foundation;
 using Windows.Globalization;
 using Windows.Media.SpeechRecognition;
@@ -214,6 +215,7 @@ static class Desktop {
       case "probeFocus": return Probe(() => AutomationElement.FocusedElement, Native.GetForegroundWindow());
       case "windows": return Windows(avoid);
       case "list": return List(avoid, I(m, "limit", 1200));
+      case "find": return Find(avoid, S(m, "text"), I(m, "limit", 600));
       case "front": return About(Front(avoid));
       case "detail": return Detail(System.Windows.Forms.Screen.FromPoint(new Point(x, y)).Bounds);
       case "still": return Still(avoid, I(m, "reset") != 0);
@@ -411,6 +413,122 @@ static class Desktop {
     foreach (var s in said) if (texts.Count < MaxTexts && !names.Contains(s)) texts.Add(s);
     return list;
   }
+
+  // Um trecho dentro de um texto da janela em uso (uma palavra num documento ou numa página), que a lista de controles não separa.
+  // rects: um retângulo por pedaço de linha; count: quantas vezes ele está à vista. Com mais de uma, quem pediu não sabe qual é.
+  static Dict Find(long avoid, string text, int limit) {
+    IntPtr fg = Front(avoid);
+    var r = About(fg);
+    r["count"] = 0; r["rects"] = new List<int[]>();
+    if (fg == IntPtr.Zero || text.Trim() == "") return r;
+    var t = Task.Run(() => Passages(fg, Clean(text, 300)));
+    try { if (t.Wait(limit) && t.Result.Count > 0) { r["count"] = t.Result.Count; r["rects"] = t.Result[0]; } } catch { }
+    return r;
+  }
+  static List<List<int[]>> Passages(IntPtr fg, string text) {
+    var found = new List<List<int[]>>();
+    Native.RECT w; Native.GetWindowRect(fg, out w);
+    var window = new System.Windows.Rect(w.left, w.top, Math.Max(0, w.right - w.left), Math.Max(0, w.bottom - w.top));
+    var root = AutomationElement.FromHandle(fg);
+    // primeiro os documentos e campos, que têm o texto todo; só sem eles, os rótulos, que podem ser centenas
+    foreach (var kinds in new[] { new[] { ControlType.Document, ControlType.Edit }, new[] { ControlType.Text, ControlType.Text } }) {
+      var cond = new AndCondition(new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, kinds[0]), new PropertyCondition(AutomationElement.ControlTypeProperty, kinds[1])),
+        new PropertyCondition(AutomationElement.IsOffscreenProperty, false), new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty, true), new PropertyCondition(AutomationElement.IsPasswordProperty, false));
+      foreach (AutomationElement e in root.FindAll(TreeScope.Descendants, cond)) {
+        try {
+          if (kinds[0] == ControlType.Text && (e.Current.Name ?? "").IndexOf(text, StringComparison.CurrentCultureIgnoreCase) < 0) continue;
+          var clip = e.Current.BoundingRectangle; clip.Intersect(window);
+          if (clip.IsEmpty) continue;
+          var tp = (TextPattern)e.GetCurrentPattern(TextPattern.Pattern);
+          string made = e.Current.FrameworkId; // Win32: também quando não diz
+          if (!(string.IsNullOrEmpty(made) || made == "Win32" || made == "WinForm" ? Still(tp, text, clip, found) : Paragraphs(tp, text, clip, found))) return found;
+        } catch { } // o elemento sumiu ou não responde: segue com os outros
+      }
+      if (found.Count > 0) break;
+    }
+    return found;
+  }
+  // Nos campos comuns do Windows, mover as pontas de um trecho (Move, MoveEndpoint…, Expand…) dá o foco ao campo e tira o usuário de onde ele está:
+  // aqui só se lê, procura e mede (npm run telas confere). false: já não dá para saber qual é.
+  static bool Still(TextPattern tp, string text, System.Windows.Rect clip, List<List<int[]>> found) {
+    var seen = new TextPatternRange[0];
+    try { seen = tp.GetVisibleRanges(); } catch { } // o programa não sabe dizer: vale o documento todo
+    if (seen.Length == 0) seen = new[] { tp.DocumentRange };
+    foreach (var part in seen) {
+      string raw = part.GetText(200000), said = Flat(raw);
+      int at = Next(said, text, 0);
+      if (at < 0) continue;
+      if (Next(said, text, at + 1) >= 0) return Lost(found);
+      // “Ana” também está dentro de “semana”: procura junto o que vem depois (ou antes) dela, até só haver um lugar, e depois ela ali dentro
+      TextPatternRange hit = null;
+      for (int more = 0; more <= 40 && hit == null; more++) foreach (bool after in new[] { true, false }) {
+        int from = after ? at : at - more, len = text.Length + more;
+        if (from < 0 || from + len > raw.Length) continue;
+        string around = raw.Substring(from, len);
+        if (around.IndexOfAny(new[] { '\r', '\n', '\v' }) >= 0 || said.IndexOf(Flat(around), StringComparison.OrdinalIgnoreCase) != from || said.IndexOf(Flat(around), from + 1, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+        var place = part.FindText(around, false, true);
+        hit = place == null || more == 0 ? place : place.FindText(text, !after, true);
+        if (hit != null) break;
+      }
+      if (hit == null || !Flat(hit.GetText(-1)).Equals(text, StringComparison.OrdinalIgnoreCase)) return Lost(found);
+      if (!Add(found, hit, clip)) return false;
+    }
+    return true;
+  }
+  static bool Lost(List<List<int[]>> found) { found.Clear(); found.Add(new List<int[]>()); found.Add(new List<int[]>()); return false; }
+  // onde o texto aparece com as palavras inteiras (“Ana” não é um pedaço de “semana”), a partir de from; -1 se em lugar nenhum
+  static int Next(string said, string text, int from) {
+    for (int i = from; (i = i < said.Length ? said.IndexOf(text, i, StringComparison.OrdinalIgnoreCase) : -1) >= 0; i++) {
+      int end = i + text.Length;
+      if (i > 0 && char.IsLetterOrDigit(said[i - 1]) && char.IsLetterOrDigit(text[0])) continue;
+      if (end < said.Length && char.IsLetterOrDigit(said[end]) && char.IsLetterOrDigit(text[text.Length - 1])) continue;
+      return i;
+    }
+    return -1;
+  }
+  // guarda onde o trecho está, se à vista; false se já há mais de um
+  static bool Add(List<List<int[]>> found, TextPatternRange hit, System.Windows.Rect clip) {
+    var at = new List<int[]>();
+    foreach (var b in hit.GetBoundingRectangles())
+      if (!b.IsEmpty && b.Width >= 2 && b.Height >= 2 && clip.Contains(new System.Windows.Point(b.X + b.Width / 2, b.Y + b.Height / 2)))
+        at.Add(new[] { (int)(b.X + b.Width / 2), (int)(b.Y + b.Height / 2), (int)b.Width, (int)b.Height });
+    // o mesmo trecho visto por um elemento dentro do outro conta uma vez
+    if (at.Count > 0 && !found.Exists(f => Math.Abs(f[0][0] - at[0][0]) < 4 && Math.Abs(f[0][1] - at[0][1]) < 4)) found.Add(at);
+    return found.Count < 2;
+  }
+  // Navegadores e afins: parágrafo por parágrafo, só o que está à vista. O FindText dos navegadores, no documento inteiro, devolve o lugar deslocado (procura “Total” e
+  // traz “tal: ”): aqui a posição vem do texto do parágrafo, e o que foi achado é conferido. false: já não dá para saber qual é.
+  static bool Paragraphs(TextPattern tp, string text, System.Windows.Rect clip, List<List<int[]>> found) {
+    var all = tp.DocumentRange;
+    try {
+      var seen = tp.GetVisibleRanges();
+      if (seen.Length > 0) { all = seen[0].Clone(); all.MoveEndpointByRange(TextPatternRangeEndpoint.End, seen[seen.Length - 1], TextPatternRangeEndpoint.End); }
+    } catch { } // o programa não sabe dizer: vale o documento todo
+    var p = all.Clone();
+    p.MoveEndpointByRange(TextPatternRangeEndpoint.End, p, TextPatternRangeEndpoint.Start);
+    p.ExpandToEnclosingUnit(TextUnit.Paragraph);
+    for (int n = 0; n < 1000; n++) {
+      var said = Flat(p.GetText(-1));
+      for (int i = Next(said, text, 0); i >= 0; i = Next(said, text, i + 1)) {
+        var hit = p.Clone();
+        hit.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, i);
+        hit.MoveEndpointByRange(TextPatternRangeEndpoint.End, hit, TextPatternRangeEndpoint.Start);
+        hit.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, text.Length);
+        if (!Flat(hit.GetText(-1)).Equals(text, StringComparison.OrdinalIgnoreCase)) {
+          hit = p.FindText(text, false, true); // dentro de um parágrafo ele costuma acertar; só vale se for o único
+          if (hit == null || said.IndexOf(text, i + 1, StringComparison.OrdinalIgnoreCase) >= 0 || !Flat(hit.GetText(-1)).Equals(text, StringComparison.OrdinalIgnoreCase)) return Lost(found);
+        }
+        if (!Add(found, hit, clip)) return false;
+      }
+      // no fim, há programa que diz que andou sem sair do lugar
+      var before = p.Clone();
+      if (p.Move(TextUnit.Paragraph, 1) == 0 || p.CompareEndpoints(TextPatternRangeEndpoint.Start, before, TextPatternRangeEndpoint.Start) <= 0) break;
+      if (p.CompareEndpoints(TextPatternRangeEndpoint.Start, all, TextPatternRangeEndpoint.End) >= 0) break;
+    }
+    return true;
+  }
+  // quebras de linha e espaços especiais contam como espaço, um por um: a posição no texto não muda
+  static string Flat(string s) { return System.Text.RegularExpressions.Regex.Replace(s ?? "", @"\s", " "); }
 
   // ---- a tela ainda está mudando? Compara miniaturas do monitor em uso; cursor de texto piscando não conta.
   const int GridW = 320, GridH = 180, GridTolerance = 12;

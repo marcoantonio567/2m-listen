@@ -35,6 +35,15 @@ test('o elemento apontado sai do texto, em qualquer linha e forma', () => {
   const p = pointed('Preenchi o nome.\n[apontar] Nome\n[sugestão] enviar o formulário');
   assert.strictEqual(p.ref, 'Nome'); assert.deepStrictEqual(split(p.said), { text: 'Preenchi o nome. Posso enviar o formulário?', offer: 'enviar o formulário' });
 });
+test('com uma forma, o elemento apontado é também desenhado', () => {
+  assert.deepStrictEqual(pointed('O prazo é este.\n[apontar grifo] até 30 de maio\n[Apontar: Retângulo] 7'), { said: 'O prazo é este.', ref: 'até 30 de maio', marks: [{ shape: 'grifo', ref: 'até 30 de maio' }, { shape: 'retangulo', ref: '7' }] });
+  assert.deepStrictEqual(pointed('Aqui.\n[apontar círculo] 10, 20, 300, 60'), { said: 'Aqui.', ref: { x: 10, y: 20, x2: 300, y2: 60 }, marks: [{ shape: 'circulo', ref: { x: 10, y: 20, x2: 300, y2: 60 } }] });
+  assert.deepStrictEqual(pointed('Aqui.\n[apontar] 3\n[apontar seta] 5'), { said: 'Aqui.', ref: '3', marks: [{ shape: 'seta', ref: '5' }] });
+  assert.deepStrictEqual(pointed('Aqui.\n[apontar estrela] 3'), { said: 'Aqui.', ref: '3' }); // não sabe desenhar: a legenda aponta
+  assert.deepStrictEqual(pointed('Aqui.\n[apontar círculo]'), { said: 'Aqui.', ref: '' });
+  assert.strictEqual(pointed('[apontar seta] 1\n'.repeat(20)).marks.length, 6);
+  assert.strictEqual(pointed('Custa 1,50.\n[apontar grifo] 1,2,3').ref, '1,2,3'); // não é ponto nem área: é um texto
+});
 test('separa o resultado da sugestão e a mostra como pergunta', () => {
   assert.deepStrictEqual(split(DONE), { text: 'Abri a planilha de vendas. Posso ordenar a planilha de vendas por data?', offer: 'ordenar a planilha de vendas por data' });
   assert.deepStrictEqual(split('Feito.\n[Sugestao]: Posso enviar o resumo?'), { text: 'Feito. Posso enviar o resumo?', offer: 'enviar o resumo' });

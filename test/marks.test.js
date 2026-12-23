@@ -9,7 +9,7 @@ const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y +
 const numbers = (d) => d.match(/-?\d+(\.\d+)?/g).map(Number);
 
 test('a forma pelo nome, como a IA escrever; sem uma conhecida, só aponta', () => {
-  for (const [said, shape] of [['círculo', 'circulo'], ['Circular', 'circulo'], ['grifo', 'grifo'], ['destaque', 'grifo'], ['sublinhado', 'sublinhado'], [': retângulo', 'retangulo'], ['contorno', 'retangulo'], ['com uma seta', 'seta'], ['', ''], ['estrela', '']]) assert.strictEqual(shapeOf(said), shape, said);
+  for (const [said, shape] of [['círculo', 'circulo'], ['Circular', 'circulo'], ['grifo', 'grifo'], ['destaque', 'grifo'], ['sublinhado', 'sublinhado'], [': retângulo', 'retangulo'], ['contorno', 'retangulo'], ['com uma seta', 'seta'], ['traço', 'traco'], ['à mão livre', 'traco'], ['rabisco', 'traco'], ['', ''], ['estrela', '']]) assert.strictEqual(shapeOf(said), shape, said);
 });
 test('todo desenho fica dentro do monitor do elemento, onde quer que ele esteja', () => {
   for (const area of [FULL, LEFT, SCALED]) for (const shape of SHAPES)
@@ -21,6 +21,11 @@ test('todo desenho fica dentro do monitor do elemento, onde quer que ele esteja'
 test('elemento fora do monitor não é desenhado; pela metade, só a parte à vista', () => {
   for (const shape of SHAPES) assert.strictEqual(draw(shape, [{ x: 3000, y: 10, width: 50, height: 20 }], FULL), null);
   assert.ok(inside(draw('grifo', [{ x: 1900, y: 500, width: 200, height: 20 }], FULL).bounds, FULL));
+});
+test('à mão livre: um caminho por risco, sem sair do monitor', () => {
+  const strokes = [[{ x: 100, y: 100 }, { x: 150, y: 80 }, { x: 260, y: 140 }], [{ x: 1900, y: 1060 }, { x: 2500, y: 1300 }]], d = draw('traco', [{ x: 100, y: 80, width: 2400, height: 1220 }], FULL, { strokes });
+  assert.strictEqual(d.paths.length, 2); assert.ok(inside(d.bounds, FULL) && d.paths.every(p => !p.fill)); assert.ok(numbers(d.paths[1].d).every((v, i) => v <= (i % 2 ? 1080 : 1920)));
+  assert.strictEqual(draw('traco', [{ x: 1, y: 1, width: 5, height: 5 }], FULL), null);
 });
 test('o círculo passa por fora dos cantos, sem engolir as linhas vizinhas de um texto', () => {
   for (const [width, height] of [[20, 20], [60, 40], [200, 20], [600, 24], [24, 300], [2, 40]]) {

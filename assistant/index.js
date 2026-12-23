@@ -9,6 +9,8 @@ const { Messages, fromEvent, live } = require('./messages');
 const { choose, stay, over, has, grow, big } = require('./place');
 const { createCursor, protect } = require('./cursor');
 const { createDrawings } = require('./draw');
+const { createSketch } = require('./sketch');
+const { TABS } = require('./context');
 const { lifetime } = require('./marks');
 const { createTray } = require('./tray');
 const { Cues } = require('./cues');
@@ -25,8 +27,8 @@ const { exact } = require('./quick');
 const { execFile, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-// L de Listen, O de opções, P de parar. No teclado brasileiro, Ctrl+Alt é o AltGr: estas três letras não escrevem nada com ele
-const LISTEN_KEY = 'Control+Alt+L', PANEL_KEY = 'Control+Alt+O', STOP_KEY = 'Control+Alt+P';
+// L de Listen, O de opções, P de parar, D de desenhar. No teclado brasileiro, Ctrl+Alt é o AltGr: estas letras não escrevem nada com ele
+const LISTEN_KEY = 'Control+Alt+L', PANEL_KEY = 'Control+Alt+O', STOP_KEY = 'Control+Alt+P', PEN_KEY = 'Control+Alt+D';
 const ENGINES = { claude: 'Claude', codex: 'Codex' };
 const MODELS = [['sonnet', 'Sonnet (mais rápido)'], ['opus', 'Opus (mais capaz)'], ['haiku', 'Haiku (mais leve)'], ['', 'Padrão da conta']];
 const PANEL = { width: 420, height: 600 };
@@ -39,7 +41,7 @@ function loadCfg() {
   try { c = JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8')); } catch {}
   delete c.speak; // das versões que liam as respostas em voz alta
   delete c.x; delete c.y; // do botão flutuante, que não existe mais
-  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, fast: true, sounds: true, ...c };
+  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, fast: true, sounds: true, context: true, ...c };
   if (!Object.hasOwn(ENGINES, cfg.engine)) cfg.engine = 'claude';
   delete cfg.codexModels; // lista antiga, sem os esforços: codexCatalog no lugar
 }
@@ -285,8 +287,8 @@ let round = 0; // muda quando o que foi dito antes deixa de valer
 const LOCATE_MS = 1000;
 function announce(ev) {
   if (ev.type === 'offerOver') { round++; erase(); return messages.keep(m => !m.offer); } // o que está na tela é o que o “sim” aceita
-  if (ev.type === 'log' && ev.kind === 'usuario') { round++; erase(); attention = null; moveMsg = true; return messages.clear(); } // pedido novo: o que foi dito antes já passou
-  if (ev.type === 'stopped') { round++; erase(); attention = null; messages.clear(); }
+  if (ev.type === 'log' && ev.kind === 'usuario') { sketch.asked(); round++; erase(); attention = null; moveMsg = true; return messages.clear(); } // pedido novo: o que foi dito antes já passou
+  if (ev.type === 'stopped') { sketch.finish(); round++; erase(); attention = null; messages.clear(); }
   const m = fromEvent(ev);
   if (m && (ev.about || ev.marks)) pointAt(m, ev.about, ev.marks); else if (m) say(m);
   if (ev.type === 'stopped') showUpdate();
@@ -306,7 +308,7 @@ async function pointAt(m, about, marks = []) {
   const found = marks.filter(x => spots.get(x.about)), first = about || found[0]?.about;
   let target = spots.get(first) && toRect(spots.get(first)), drawn = false;
   if (found.length && clean === wipes) { // se ele já agiu enquanto isso, a tela é outra
-    const areas = await drawings.show(found.map(({ shape, about: a }) => ({ shape, parts: (spots.get(a).parts || [spots.get(a)]).map(toRect) })), { look: contents }).catch((e) => { console.error('desenho na tela:', e.message); return []; });
+    const areas = await drawings.show(found.map(({ shape, about: a }) => ({ shape, parts: (spots.get(a).parts || [spots.get(a)]).map(toRect), strokes: a.strokes?.map(s => s.map(p => screen.screenToDipPoint(p))) })), { look: contents }).catch((e) => { console.error('desenho na tela:', e.message); return []; });
     if (mine !== round) return erase();
     drawn = areas.some(Boolean);
     for (const w of [msgWin, askWin, overlay]) if (shown(w)) w.moveTop(); // o que se lê e se clica fica por cima
@@ -344,6 +346,14 @@ async function keepDrawn(ms, spots) {
     missing = gone ? missing + 1 : 0; // uma vez só pode ser o programa que demorou a responder
     if (drawnFor === mine && (moved || missing > 1)) return erase();
   }
+}
+// ---------------------------------------------------------------- caneta do usuário (sketch.js)
+const sketch = createSketch({ popup, onChange: () => tray?.show(status, !!ask) });
+function pen() {
+  // a janela da caneta fica na frente de tudo: os cliques do assistente cairiam nela
+  if (!sketch.on && session?.state === 'trabalhando') return messages.add({ kind: 'aviso', text: 'Espere a tarefa terminar, ou interrompa, para desenhar na tela.', ms: 6000 });
+  if (!sketch.on) { setOpen(false); erase(); }
+  return sketch.toggle();
 }
 const openNote = (title, text) => notes.show(title, text);
 // a legenda só pode isto; confirmações são só na janela principal
@@ -442,7 +452,7 @@ function setEnabled(on) {
   createOverlay();
   tray = tray || createTray({ onClick: () => { if (Date.now() - closedAt > 300) goTo(); }, menu: buildMenu }); // o clique no ícone já fechou o painel, por tirar o foco dele
   // registrado: outro programa pode já usar o atalho
-  const taken = [[LISTEN_KEY, listen], [PANEL_KEY, panelKey]].filter(([key, run]) => !globalShortcut.isRegistered(key) && !globalShortcut.register(key, () => run())).map(([key]) => keyName(key));
+  const taken = [[LISTEN_KEY, listen], [PANEL_KEY, panelKey], [PEN_KEY, pen]].filter(([key, run]) => !globalShortcut.isRegistered(key) && !globalShortcut.register(key, () => run())).map(([key]) => keyName(key));
   if (taken.length) messages.add({ kind: 'aviso', text: `${taken.join(' e ')}: já em uso por outro programa. Use o ícone do 2M Listen, perto do relógio.`, ms: 12000 });
 }
 
@@ -557,9 +567,12 @@ function startSession() {
       },
       userAt: () => { const p = screen.getCursorScreenPoint(); return onWindows([p]) ? `${p.x},${p.y}` : ''; },
       attend,
-      acted: erase,
-      owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd) || drawings.owns(hwnd),
+      acted: () => { erase(); if (sketch.on || sketch.drawn) sketch.clear(); },
+      owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd) || drawings.owns(hwnd) || sketch.owns(hwnd),
     },
+    context: () => cfg.context,
+    drawn: () => sketch.take(),
+    hasDrawn: () => sketch.drawn || sketch.on,
     cursor,
     notepad: openNote,
     panelOpen: () => open,
@@ -577,6 +590,7 @@ function startSession() {
       if (ev.type === 'log' && ev.kind === 'usuario') request = ev.text;
       if (ev.type === 'stopped') { globalShortcut.unregister(STOP_KEY); models.claude = null; partial = ''; send({ type: 'models' }); closeAsk(); }
       if (ev.type === 'ask') showAsk(ev.ask);
+      if (ev.type === 'sketch') { if (!ev.on) sketch.clear(); else if (!sketch.on) pen(); return; } // “quero desenhar na tela”, “apague o desenho”
       if (ev.type === 'config') return setOpen(!ev.close, { talk: ev.talk, command: ev.command }); // “abra as configurações”, “edite o comando…”
       send(ev.type === 'status' ? { ...ev, card: card() } : ev);
       announce(ev);
@@ -594,7 +608,7 @@ function startSession() {
 }
 
 const actions = {
-  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'permitir o que a confirmação na tela pede; sem ela, ir para a pergunta ou abrir as configurações'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
+  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'permitir o que a confirmação na tela pede; sem ela, ir para a pergunta ou abrir as configurações'], [PEN_KEY, 'ligar e desligar a caneta, para desenhar à mão sobre a tela'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
   update: () => applyUpdate(),
   start: () => startSession(),
   engine: (name) => setEngine(name),
@@ -606,6 +620,10 @@ const actions = {
   approve: async (id, choice, focused) => { if (focused) await giveBack(); if (session) session.answer(id, choice); send({ type: 'permissions' }); },
   focusApproval: () => focusApproval(),
   permissions: () => permissions.list,
+  context: () => ({ on: cfg.context, tabs: permissions.has(TABS.key), sent: session?.shared || '' }),
+  setContext: (on) => { cfg.context = !!on; saveCfg(); },
+  setTabs: (on) => { if (on) permissions.allow(TABS); else permissions.revoke(TABS.key); send({ type: 'permissions' }); },
+  pen: () => pen(),
   models: () => models.view(session?.active ? session.d.engine : cfg.engine),
   chooseModel: (change) => models.choose(change && { ...(typeof change.model === 'string' ? { model: change.model } : {}), ...(typeof change.effort === 'string' ? { effort: change.effort } : {}) }),
   resetModel: () => models.reset(),
@@ -633,6 +651,7 @@ const buildMenu = () => Menu.buildFromTemplate([
   ] : [{ label: 'Começar a ouvir\tCtrl+Alt+L', click: startSession }]),
   { type: 'separator' },
   { label: 'Configurações\tCtrl+Alt+O', click: showConfig },
+  { label: 'Desenhar na tela\tCtrl+Alt+D', type: 'checkbox', checked: sketch.on, click: () => pen() },
   { label: 'Conversa', click: () => setOpen(true, { focus: true, talk: true }) },
   { type: 'separator' },
   { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
@@ -657,6 +676,7 @@ function init(d) {
   commands = new Commands(path.join(app.getPath('userData'), 'assistente-comandos.json'), { recipes, onChange: () => send({ type: 'commands' }) }); // %APPDATA% é de cada usuário do Windows
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;
+    if (sketch.sender(e.sender)) return Object.hasOwn(sketch.actions, name) ? sketch.actions[name](...args) : null;
     if (askWin && e.sender === askWin.webContents) return Object.hasOwn(askActions, name) ? askActions[name](...args) : null;
     // só a janela do assistente manda aqui: é por onde passam as confirmações
     if (!overlay || overlay.isDestroyed() || e.sender !== overlay.webContents || !Object.hasOwn(actions, name)) return null;
@@ -668,7 +688,7 @@ function init(d) {
     cfg.enabled = !!c.enabled; cfg.model = ['sonnet', 'opus', 'haiku', ''].includes(c.model) ? c.model : 'sonnet';
     saveCfg(); setEnabled(cfg.enabled);
   });
-  for (const change of ['display-metrics-changed', 'display-removed']) screen.on(change, () => { erase(); arrange(); });
+  for (const change of ['display-metrics-changed', 'display-removed']) screen.on(change, () => { erase(); sketch.clear(); arrange(); });
   updater = app.isPackaged ? new Installed({ feed: require('electron-updater').autoUpdater, running: app.getVersion(), onChange: onUpdate })
     : new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
   setEnabled(cfg.enabled);
@@ -683,9 +703,10 @@ function dispose() {
   if (msgWin && !msgWin.isDestroyed()) msgWin.destroy();
   if (tray) tray.destroy();
   tray = null;
-  for (const key of [LISTEN_KEY, PANEL_KEY]) globalShortcut.unregister(key);
+  for (const key of [LISTEN_KEY, PANEL_KEY, PEN_KEY]) globalShortcut.unregister(key);
   cursor.dispose();
   drawings.dispose();
+  sketch.dispose();
 }
 const visible = () => !!overlay && !overlay.isDestroyed();
 

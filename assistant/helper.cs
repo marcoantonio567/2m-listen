@@ -214,6 +214,7 @@ static class Desktop {
       case "probe": return Probe(() => AutomationElement.FromPoint(new System.Windows.Point(x, y)), Root(Native.WindowFromPoint(new Point(x, y))), S(m, "name"), S(m, "type"));
       case "probeFocus": return Probe(() => AutomationElement.FocusedElement, Native.GetForegroundWindow());
       case "windows": return Windows(avoid);
+      case "tabs": return Tabs(I(m, "limit", 600));
       case "list": return List(avoid, I(m, "limit", 1200));
       case "find": return Find(avoid, S(m, "text"), I(m, "limit", 600));
       case "front": return About(Front(avoid));
@@ -270,7 +271,7 @@ static class Desktop {
     {"up",0x26},{"down",0x28},{"left",0x25},{"right",0x27},{"printscreen",0x2C},{"apps",0x5D},
     {"volumemute",0xAD},{"volumedown",0xAE},{"volumeup",0xAF},{"nexttrack",0xB0},{"prevtrack",0xB1},{"playpause",0xB3}
   };
-  // own: recusa os atalhos do próprio assistente (Ctrl+Alt+L, O e P). Um deles permite o que está na tela: só o usuário pode apertá-lo.
+  // own: recusa os atalhos do próprio assistente (Ctrl+Alt+L, O, P e D). Um deles permite o que está na tela: só o usuário pode apertá-lo.
   // Confere pelos códigos, e não pelo texto: “ctrl+ctrl+alt+o” ou uma letra acentuada da mesma tecla dão no mesmo.
   static void Keys(string combo, bool own) {
     var codes = new List<ushort>();
@@ -284,7 +285,7 @@ static class Desktop {
         codes.Add((ushort)(s & 0xff));
       } else throw new Exception("Tecla desconhecida: " + k);
     }
-    if (own && codes.Contains(0x11) && codes.Contains(0x12) && (codes.Contains(0x4C) || codes.Contains(0x4F) || codes.Contains(0x50))) throw new Exception("Este atalho é do próprio assistente e só o usuário o usa.");
+    if (own && codes.Contains(0x11) && codes.Contains(0x12) && (codes.Contains(0x4C) || codes.Contains(0x4F) || codes.Contains(0x50) || codes.Contains(0x44))) throw new Exception("Este atalho é do próprio assistente e só o usuário o usa.");
     int n = 0;
     try { foreach (var c in codes) { Native.Key(c, false); n++; Thread.Sleep(15); } }
     finally { for (int i = n - 1; i >= 0; i--) Native.Key(codes[i], true); }
@@ -614,15 +615,72 @@ static class Desktop {
   }
 
   static Dict Windows(long avoid) {
-    var list = new List<Dict>();
+    var list = new List<Dict>(); var procs = new Dictionary<uint, string>(); // achar o nome do processo é o que demora: uma vez por programa
     Native.EnumWindows((h, l) => {
       string t = Title(h); int cloaked = 0;
       Native.DwmGetWindowAttribute(h, 14, out cloaked, 4);
-      if (Native.IsWindowVisible(h) && t != "" && cloaked == 0 && (long)h != avoid)
-        list.Add(new Dict { { "hwnd", (long)h }, { "title", t }, { "process", Proc(h) }, { "minimized", Native.IsIconic(h) } });
+      if (Native.IsWindowVisible(h) && t != "" && cloaked == 0 && (long)h != avoid) {
+        uint pid = Pid(h); if (!procs.ContainsKey(pid)) procs[pid] = Proc(h);
+        list.Add(new Dict { { "hwnd", (long)h }, { "title", t }, { "process", procs[pid] }, { "minimized", Native.IsIconic(h) } });
+      }
       return true;
     }, IntPtr.Zero);
     return new Dict { { "windows", list } };
+  }
+
+  // ---- abas dos navegadores: título de cada uma e o endereço da que está à frente em cada janela (o das outras eles não mostram a ninguém de fora).
+  // Só a moldura da janela: nunca entra na página (Document), então o que está escrito ou digitado nela não é lido.
+  static readonly HashSet<string> Browsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" };
+  // janela anônima: o Chrome não diz no título, só no nome da moldura e no botão do perfil
+  static readonly System.Text.RegularExpressions.Regex Private = new System.Text.RegularExpressions.Regex(@"an[oôó]nim|incognit|inkognito|inprivate|privativ|privad[ao]\b|\bprivate\b|priv[ée]e", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+  const int MaxNodes = 500, MaxTabs = 100;
+  static Dict Tabs(int limit) {
+    var found = new List<IntPtr>();
+    Native.EnumWindows((h, l) => {
+      int cloaked; Native.DwmGetWindowAttribute(h, 14, out cloaked, 4);
+      if (Native.IsWindowVisible(h) && cloaked == 0 && Title(h) != "" && Browsers.Contains(Proc(h))) found.Add(h);
+      return true;
+    }, IntPtr.Zero);
+    var jobs = found.ConvertAll(h => Task.Run(() => Frame(h)));
+    try { Task.WaitAll(jobs.ToArray(), limit); } catch { }
+    var list = new List<Dict>();
+    // sem resposta a tempo não se sabe se a janela é anônima: vai sem "read", e quem pediu não usa nem o título dela
+    for (int i = 0; i < jobs.Count; i++) { var d = jobs[i].Status == TaskStatus.RanToCompletion ? jobs[i].Result : new Dict { { "read", false } }; d["hwnd"] = (long)found[i]; list.Add(d); }
+    return new Dict { { "windows", list } };
+  }
+  static Dict Frame(IntPtr h) {
+    var cache = new CacheRequest { TreeScope = TreeScope.Element | TreeScope.Children };
+    foreach (var p in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.ClassNameProperty, AutomationElement.AutomationIdProperty, AutomationElement.HasKeyboardFocusProperty,
+      AutomationElement.IsPasswordProperty, ValuePattern.ValueProperty, SelectionItemPattern.IsSelectedProperty }) cache.Add(p);
+    var tabs = new List<Dict>(); string address = null; bool hidden = Private.IsMatch(Title(h)), whole = true; int nodes = 0;
+    var next = new Queue<AutomationElement>();
+    using (cache.Activate()) next.Enqueue(AutomationElement.FromHandle(h));
+    while (next.Count > 0) {
+      if (++nodes > MaxNodes) { whole = false; break; }
+      var e = next.Dequeue();
+      // o que veio com o pai não traz os filhos: pede de novo, com eles
+      AutomationElementCollection kids;
+      try { if (nodes > 1) e = e.GetUpdatedCache(cache); kids = e.CachedChildren; } catch { whole = false; continue; }
+      foreach (AutomationElement k in kids) {
+        var c = k.Cached; var type = c.ControlType; string cls = c.ClassName ?? "";
+        if (type == ControlType.Document) continue;
+        if ((cls == "BrowserRootView" || cls.EndsWith("AvatarToolbarButton")) && Private.IsMatch(c.Name ?? "")) hidden = true;
+        if (type == ControlType.TabItem) {
+          object on = k.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true);
+          if (tabs.Count < MaxTabs) tabs.Add(new Dict { { "title", Clean(c.Name, 200) }, { "active", on is bool && (bool)on } });
+          continue;
+        }
+        if (type == ControlType.Edit || c.AutomationId == "urlbar-input") {
+          // com o foco nela, o usuário pode estar digitando: não é o endereço da página
+          if (address == null && (cls == "OmniboxViewViews" || c.AutomationId == "urlbar-input") && !c.IsPassword && !c.HasKeyboardFocus) address = Clean(k.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string, 2000);
+          continue;
+        }
+        if (type != ControlType.Button && type != ControlType.Text && type != ControlType.Image && type != ControlType.MenuItem) next.Enqueue(k);
+      }
+    }
+    // sem a moldura inteira, pode ter faltado justo o aviso de que é anônima
+    if (hidden || !whole) return new Dict { { "read", whole }, { "private", hidden } };
+    return new Dict { { "read", true }, { "private", false }, { "tabs", tabs }, { "address", address ?? "" } };
   }
 
   static bool Activate(IntPtr h) {

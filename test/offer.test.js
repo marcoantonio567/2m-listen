@@ -44,6 +44,12 @@ test('com uma forma, o elemento apontado é também desenhado', () => {
   assert.strictEqual(pointed('[apontar seta] 1\n'.repeat(20)).marks.length, 6);
   assert.strictEqual(pointed('Custa 1,50.\n[apontar grifo] 1,2,3').ref, '1,2,3'); // não é ponto nem área: é um texto
 });
+test('à mão livre, o alvo são os pontos de cada risco; com um elemento no lugar, vira círculo', () => {
+  const p = pointed('O caminho é este.\n[apontar traço] 100,200 140,180 190,210 | 300, 90; 320, 140');
+  assert.strictEqual(p.said, 'O caminho é este.'); assert.deepStrictEqual(p.marks, [{ shape: 'traco', ref: { strokes: [[{ x: 100, y: 200 }, { x: 140, y: 180 }, { x: 190, y: 210 }], [{ x: 300, y: 90 }, { x: 320, y: 140 }]] } }]); assert.strictEqual(p.ref, p.marks[0].ref);
+  assert.deepStrictEqual(pointed('Aqui.\n[apontar traço] 7').marks, [{ shape: 'circulo', ref: '7' }]);
+  assert.strictEqual(pointed('[apontar traço] ' + '1,2 '.repeat(900)).marks[0].ref.strokes[0].length, 300);
+});
 test('separa o resultado da sugestão e a mostra como pergunta', () => {
   assert.deepStrictEqual(split(DONE), { text: 'Abri a planilha de vendas. Posso ordenar a planilha de vendas por data?', offer: 'ordenar a planilha de vendas por data' });
   assert.deepStrictEqual(split('Feito.\n[Sugestao]: Posso enviar o resumo?'), { text: 'Feito. Posso enviar o resumo?', offer: 'enviar o resumo' });

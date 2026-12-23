@@ -1,6 +1,6 @@
 // npm run telas: abre as janelas de verdade, com a IA, o microfone e a área de trabalho simulados, e confere a legenda, as perguntas, a
 // confirmação, o painel, o ícone e os atalhos. Leva uns 20 segundos e aparece na sua tela; usa uma pasta de dados própria, apagada na vez seguinte.
-//   npm run telas -- [pasta para guardar as imagens] [--so=cursor: só as etapas com essa palavra] [--escala=1.5: como num monitor em 150%]
+//   npm run telas -- [pasta para guardar as imagens] [--so="iniciar|caneta": só as etapas com uma dessas palavras] [--escala=1.5: como num monitor em 150%]
 const { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen } = require('electron');
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
 const { spawn } = require('child_process');
@@ -44,7 +44,7 @@ async function photo(name, w) {
   await sleep(250); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, name + '.png'), (await w.webContents.capturePage()).toPNG());
 }
 const steps = [];
-const step = (name, fn) => { if (name.includes(arg('so') || '')) steps.push([name, fn]); };
+const step = (name, fn) => { if (new RegExp(arg('so') || '').test(name)) steps.push([name, fn]); };
 
 step('primeira vez: apresentação aberta; Esc fecha e nada fica na tela', async () => {
   await until('painel', () => on(main())); await until('texto', async () => /perto do relógio/.test(await text(main())));
@@ -55,7 +55,7 @@ step('primeira vez: apresentação aberta; Esc fecha e nada fica na tela', async
 });
 step('iniciar: “pode falar” some sozinho e nada fica na tela', async () => {
   await click(main(), '#btn-start'); await until('legenda', async () => on(caption()) && /Pode falar/.test(await text(caption())));
-  assert.ok(!on(main())); await photo('2-pode-falar', caption());
+  await until('fechar o painel', () => !on(main())); await photo('2-pode-falar', caption());
   await until('sumir', () => !on(caption()), 7000);
 });
 step('ouvindo, trabalhando com Interromper, resposta', async () => {
@@ -131,6 +131,11 @@ step('desenhos por cima do programa: no lugar certo, sem foco, sem barrar clique
     s.told('É este.\n[apontar círculo] Salvar agora'); await until('círculo', () => drawing()); await sleep(200); assert.ok(holds(button)); await shot('5d-circulo');
     await real.call('click', { x: button.x, y: button.y, button: 'esquerdo', count: 1, avoid: 0 }); await until('clique', () => find('Teste de desenho clicado'));
     assert.ok(drawing()); s.d.overlay.acted(); await until('sumir quando ele age', () => !drawing());
+    // à mão livre, nas coordenadas da captura: uma volta no botão e um caminho até a data
+    await s.runTool('ver_tela', {}); const z = s.shots, at = (px, py) => `${Math.round((px - z.x) * z.w / z.sw)},${Math.round((py - z.y) * z.h / z.sh)}`;
+    s.told(`O caminho é este.\n[apontar traço] ${Array.from({ length: 13 }, (_, i) => at(button.x + 85 * Math.cos(i / 6 * Math.PI), button.y + 30 * Math.sin(i / 6 * Math.PI))).join(' ')} | ${at(button.x, button.y + 32)} ${at(button.x + 40, button.y + 60)} ${at(date.x, date.y - 14)}`);
+    await until('traço à mão livre', () => drawing()); await sleep(300); assert.strictEqual(await js(drawing(), "document.querySelectorAll('.line').length"), 2); assert.ok(holds(button)); await shot('5e-mao-livre');
+    const seen = (await s.glance({ fresh: true })).lines.join('\n'); assert.match(seen, /"Teste de desenho clicado"/); assert.ok(!/do assistente"|abas?:/.test(seen), 'o contexto traz as janelas do app, ou abas sem autorização'); s.d.overlay.acted(); await until('traço some', () => !drawing());
     // o usuário arrasta a janela: o que estava circulado não está mais ali
     s.told('É este.\n[apontar retângulo] CPF'); await until('retângulo', () => drawing()); await real.call('drag', { x: button.x + 200, y: button.y - 77, x2: button.x + 320, y2: button.y - 20, avoid: 0 }); await until('sumir quando sai do lugar', () => !drawing(), 6000);
     s.told('É este.\n[apontar círculo] Zebra'); await until('legenda', async () => on(caption()) && /É este/.test(await text(caption()))); assert.ok(!drawing());
@@ -162,6 +167,30 @@ step('cursor: do tamanho do ponteiro do Windows, com a ponta no pixel do clique,
       assert.ok(at.bottom >= 17 * k - 2 && at.bottom <= 24 * k + 2 && at.right <= 20 * k + 2, 'fora do tamanho do ponteiro: ' + seen);
     }
   } finally { cursor.dispose(); page.destroy(); real.close(); real = null; }
+});
+step('caneta: o usuário desenha por cima do programa sem mexer nele, e o pedido leva o desenho', async () => {
+  real = helper.start(await helper.build(data), 'desktop', {});
+  const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
+  const page = new BrowserWindow({ x, y, width, height, frame: false, show: false, title: 'Página da caneta' });
+  await page.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>Página da caneta</title><body style="margin:0;background:#fff;font:22px Arial"><p style="margin:260px 0 0 420px">Total de maio: R$ 1.250</p><script>n=0;for(const t of ["mousedown","mousemove","keydown"])addEventListener(t,e=>{if(t!="mousemove"||e.buttons)n++})</script>'));
+  page.show(); page.setAlwaysOnTop(true); page.focus();
+  const penWin = () => win('Caneta do usuário'), px = (x1, y1) => screen.dipToScreenPoint({ x: x + x1, y: y + y1 }), touched = () => js(page, 'n');
+  const bits = async () => { const r = await real.call('shot', { screen: 0, maxW: 10000 }), a = px(380, 200), b = px(820, 420); return nativeImage.createFromBuffer(Buffer.from(r.jpg, 'base64')).crop({ x: a.x - r.x, y: a.y - r.y, width: b.x - a.x, height: b.y - a.y }).toBitmap(); };
+  const alike = (a, b) => { let same = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) < 30) same++; return same / (a.length / 4); };
+  const snap = async (name, w) => { if (!out) return; w.setContentProtection(false); await sleep(250); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, name + '.jpg'), Buffer.from((await real.call('shot', { screen: 0, maxW: 1920 })).jpg, 'base64')); w.setContentProtection(true); await sleep(100); };
+  try {
+    await until('página em foco', () => page.isFocused()); await sleep(300); const before = await bits();
+    say('Quero desenhar na tela'); await until('caneta', () => on(penWin())); await sleep(300); assert.ok(page.isFocused(), 'tomou o foco');
+    const a = px(410, 300), b = px(700, 304); await real.call('drag', { ...a, x2: b.x, y2: b.y, avoid: 0 });
+    const line = (await until('traço', () => s.d.drawn()[0])); assert.ok(line.length > 5 && Math.hypot(line[0].x - a.x, line[0].y - a.y) < 4 && Math.hypot(line.at(-1).x - b.x, line.at(-1).y - b.y) < 4, JSON.stringify([line[0], line.at(-1), a, b]));
+    assert.strictEqual(await touched(), 0, 'o programa recebeu o desenho'); assert.ok(alike(before, await bits()) > .99, 'o traço aparece na captura da IA'); await snap('5f-caneta', penWin());
+    await real.call('keys', { keys: 'esc', avoid: 0 }); await until('Esc desliga', async () => !(await js(penWin(), "document.body.classList.contains('on')"))); assert.ok(on(penWin()), 'o traço fica'); assert.strictEqual(await touched(), 0, 'o Esc chegou ao programa');
+    await real.call('click', { ...px(500, 300), button: 'esquerdo', count: 1, avoid: 0 }); await until('o clique atravessa o traço', async () => await touched() > 0);
+    const n = told.length; s.say('quanto dá isto em dólar?'); const order = await until('pedido', () => told.slice(n).find(m => m.type === 'user'));
+    const said = order.message.content.map(c => c.text || '').join('\n'); assert.match(said, /desenhou à mão livre[^]*risco aberto, passando por/); assert.ok(order.message.content.some(c => c.type === 'image')); assert.ok(on(penWin()), 'continua à vista enquanto ele responde');
+    s.d.overlay.acted(); await until('some quando ele age', () => !on(penWin())); assert.deepStrictEqual(s.d.drawn(), []);
+  } finally { s.interrupt(); s.state = 'pronta'; s.interrupting = 0; s.stopping = false; s.emitStatus(); page.destroy(); real.close(); real = null; }
+  await js(caption(), "document.querySelectorAll('.close').forEach(b => b.click())").catch(() => {});
 });
 step('pergunta: número pelo teclado, depois do atalho', async () => {
   say('Relatório'); await until('janelinha', () => on(question()), 7000); assert.ok(!question().isFocused()); await photo('6-pergunta', question());

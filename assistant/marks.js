@@ -1,10 +1,11 @@
-// O que o assistente desenha na tela para mostrar do que está falando: círculo, grifo, sublinhado, retângulo e seta.
+// O que o assistente desenha na tela para mostrar do que está falando: círculo, grifo, sublinhado, retângulo, seta e traço à mão livre.
 // Só as contas (testadas em test/marks.test.js): recebe retângulos na tela, como o Electron conta, e devolve os traços. Quem acha o elemento é o
 // session.js (locate); quem escolhe o monitor e mostra as janelas, o draw.js.
 const { covered, over, grow } = require('./place');
 const { norm } = require('./phrase');
+const { curve } = require('./stroke');
 
-const SHAPES = [['circulo', /circ|circul|elipse/], ['grifo', /grif|destac|destaq|marca texto/], ['sublinhado', /sublinh/], ['retangulo', /retang|quadrad|moldura|contorn/], ['seta', /seta|flech/]];
+const SHAPES = [['circulo', /circ|circul|elipse/], ['grifo', /grif|destac|destaq|marca texto/], ['sublinhado', /sublinh/], ['retangulo', /retang|quadrad|moldura|contorn/], ['seta', /seta|flech/], ['traco', /\btraco|mao livre|rabisc|\brisc/]];
 // “círculo”, “com uma seta” → o nome da forma; '' se não é nenhuma: aí o elemento é só apontado pela legenda
 const shapeOf = (word) => (SHAPES.find(([, re]) => re.test(norm(word))) || [''])[0];
 
@@ -69,13 +70,18 @@ function arrow(r, area, { others = [], map } = {}) {
 const seenAll = (r, area) => { const c = clip(r, area); return !!c && c.width * c.height > r.width * r.height * .9; };
 
 // parts: os retângulos do elemento (mais de um se é um texto em várias linhas); area: o monitor.
+// o.strokes: no traço à mão livre, os pontos de cada risco; parts é o que eles ocupam.
 // → { paths: [{ fill: preenchido?, d }], bounds: o que o desenho ocupa, dentro do monitor }, ou null se nada fica à vista
 function draw(shape, parts, area, o = {}) {
   parts = parts.map(p => clip(p, area)).filter(Boolean);
   if (!parts.length) return null;
   const all = union(parts), rows = lines(parts), edge = grow(area, -INK);
   let paths, reach;
-  if (shape === 'grifo') { reach = rows.map(r => grow(r, 2)); paths = reach.map(r => ({ fill: true, d: box(r, 3) })); }
+  if (shape === 'traco') {
+    const strokes = (o.strokes || []).map(s => s.map(p => ({ x: clamp(p.x, edge.x, edge.x + edge.width), y: clamp(p.y, edge.y, edge.y + edge.height) }))).filter(s => s.length);
+    if (!strokes.length) return null;
+    reach = [grow(all, 2)]; paths = strokes.map(s => ({ fill: false, d: curve(s) }));
+  } else if (shape === 'grifo') { reach = rows.map(r => grow(r, 2)); paths = reach.map(r => ({ fill: true, d: box(r, 3) })); }
   else if (shape === 'sublinhado') {
     reach = rows.map(r => ({ x: r.x, y: Math.min(r.y + r.height + 2, edge.y + edge.height), width: r.width, height: 0 }));
     paths = reach.map(r => ({ fill: false, d: `M${n(r.x)} ${n(r.y)}H${n(r.x + r.width)}` }));

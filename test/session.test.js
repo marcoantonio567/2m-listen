@@ -341,6 +341,6 @@ test('texto comprido vai para o Bloco de Notas, pela IA ou a pedido; e a IA não
   m.s.told('Encontrei três arquivos.'); say(m.s, 'Mostre a resposta no bloco de notas'); await tick(40);
   assert.deepStrictEqual(notes, [['Lista', 'a\nb'], ['Resposta do assistente', 'Encontrei três arquivos.']]);
   m.s.d.notepad = async () => { throw new Error('sumiu'); }; assert.match((await m.s.runTool('mostrar_texto', { titulo: 'x', texto: 'y' })).content[0].text, /Bloco de Notas: sumiu/);
-  for (const teclas of ['ctrl+alt+o', 'Alt+Ctrl+L', 'control+alt+p', 'ctrl+ctrl+alt+o', 'ctrl+alt+a+o', 'ctrl + alt + ó']) assert.ok((await m.s.runTool('teclas', { teclas })).isError, teclas);
+  for (const teclas of ['ctrl+alt+o', 'Alt+Ctrl+L', 'control+alt+p', 'ctrl+ctrl+alt+o', 'ctrl+alt+a+o', 'ctrl + alt + ó', 'ctrl+alt+d']) assert.ok((await m.s.runTool('teclas', { teclas })).isError, teclas);
   assert.ok(!m.ops().includes('keys')); m.s.stop();
 });

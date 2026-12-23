@@ -20,6 +20,7 @@
       <div class="intro">
         <p>Fale o que você quer fazer em qualquer programa do computador.</p>
         <p>Durante a sessão, o microfone fica ligado e capturas da sua tela são enviadas ao <span class="ai">Claude</span>. A sua fala vira texto aqui mesmo, no computador, sem enviar o áudio.</p>
+        <p>Os nomes dos programas e das janelas abertas também são enviados, para ele entender os pedidos. As abas do navegador, só se você autorizar. Veja e mude isso em <b>Configurações</b>.</p>
         <p>Nada fica fixo na tela: as respostas aparecem numa legenda que some sozinha. O 2M Listen fica no <b>ícone perto do relógio</b>; se ele não aparecer, abra a setinha <b>^</b> e arraste-o para fora.</p>
         <p><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> começa a ouvir. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>, um clique no ícone ou “abra as configurações do 2M Listen” traz as configurações.</p>
         <p>O assistente avisa com toques: <b>subindo</b>, pode falar; <b>um toque curto</b>, recebi o pedido; <b>descendo</b>, parei.</p>
@@ -30,7 +31,16 @@
       <div id="cfg-body">
         <h2>Atalhos e voz</h2>
         <dl id="keys"></dl>
-        <p>Por voz, durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”, “mostre a resposta no bloco de notas”.</p>
+        <p>Por voz, durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”, “mostre a resposta no bloco de notas”, “quero desenhar na tela”, “apague o desenho”.</p>
+        <h2 id="ctx-title">Contexto do computador</h2>
+        <label><input id="ctx" type="checkbox"> <b>Janelas e programas abertos</b></label>
+        <p>Vão para a IA junto com os pedidos, durante a sessão, para ela entender “volte para a planilha”. São só o nome do programa e o título da janela, sem e-mails nem números compridos; de cofres de senhas, só o nome.</p>
+        <label><input id="ctx-tabs" type="checkbox"> <b>Abas dos navegadores</b></label>
+        <p>Os títulos das abas e o endereço da que está à frente em cada janela (o das outras, o navegador não informa). Janelas anônimas, páginas de banco, saúde, login e senha, e o que vem depois de “?” no endereço ficam de fora desta lista; a janela em uso continua sendo lida como sempre. Sem esta autorização, o app nem olha as abas; se um pedido precisar delas, ele pergunta.</p>
+        <details id="ctx-sent"><summary>O que foi enviado nesta sessão</summary><pre id="ctx-text"></pre></details>
+        <h2>Desenhar na tela</h2>
+        <p>Com a caneta, você desenha à mão sobre qualquer programa, sem mudar nada nele. Desenhe e faça o pedido (“o que é isto que eu circulei?”): o assistente recebe onde está o desenho. Os traços somem sozinhos.</p>
+        <div class="row"><button id="pen">Desenhar na tela</button></div>
         <h2>Velocidade</h2>
         <label id="fast-row"><input id="fast" type="checkbox"> <b>Modo rápido</b></label>
         <p>Faz sozinho o que é simples (abrir um programa, volume), começa a pensar enquanto confere se você terminou de falar e mostra o resultado assim que os passos dão certo. No Codex, usa o modelo próprio para controlar o computador, se você não escolheu outro. As confirmações não mudam.</p>

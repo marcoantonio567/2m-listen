@@ -72,6 +72,8 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font: i
 #config dd.changed { color: var(--work); }
 #mdl-msg { flex: none; margin: 8px 12px 0 0 !important; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--text) !important; }
 #mdl-msg.bad { border-color: var(--danger); }
+#config label input { accent-color: var(--accent); }
+#ctx-text { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .picks { display: flex; flex-direction: column; gap: 4px; }
 .picks button { text-align: left; padding: 6px 10px; }
 .picks button small { display: block; color: var(--muted); font-weight: 400; }

@@ -160,7 +160,12 @@ function showConfig(on) {
   $('config').hidden = !on; $('log').hidden = on;
   $('btn-cfg').textContent = on ? 'Conversa' : 'Configurações';
   if (!on) $('log').scrollTop = $('log').scrollHeight;
-  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); editing = ''; return Promise.all([loadModels(), loadConfig(), loadCommands()]); }
+  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); editing = ''; return Promise.all([loadModels(), loadConfig(), loadCommands(), loadContext()]); }
+}
+async function loadContext() {
+  const c = await act('context');
+  $('ctx').checked = c.on; $('ctx-tabs').checked = c.tabs; $('ctx-tabs').disabled = !c.on && !c.tabs;
+  $('ctx-text').textContent = c.sent || 'Nada ainda.';
 }
 async function loadConfig() {
   const list = await act('permissions');
@@ -242,7 +247,7 @@ window.assistant.onEvent((ev) => {
   else if (ev.type === 'commands') { if (!$('config').hidden && !editing) loadCommands(); }
   else if (ev.type === 'engine') showEngine(ev.engine);
   else if (ev.type === 'models') loadModels();
-  else if (ev.type === 'permissions') { if (!$('config').hidden) loadConfig(); }
+  else if (ev.type === 'permissions') { if (!$('config').hidden) { loadConfig(); loadContext(); } }
   else if (ev.type === 'log') add(ev.kind, ev.text);
   else if (ev.type === 'reply') add('resposta', ev.text);
   else if (ev.type === 'partial') $('partial').textContent = ev.text;
@@ -307,6 +312,10 @@ $('btn-cfg').onclick = () => showConfig($('config').hidden);
 $('using').onclick = () => showConfig(true);
 $('mdl-refresh').onclick = refreshModels;
 $('fast').onchange = async (e) => tell(await act('fast', e.target.checked));
+$('ctx').onchange = async (e) => { await act('setContext', e.target.checked); loadContext(); };
+$('ctx-tabs').onchange = (e) => act('setTabs', e.target.checked);
+$('ctx-sent').ontoggle = loadContext;
+$('pen').onclick = () => act('pen');
 $('mdl-reset').onclick = async () => tell(await act('resetModel'));
 $('runs-clear').onclick = async () => tell(await act('clearRuns'));
 $('cmd-all').onclick = async (e) => {

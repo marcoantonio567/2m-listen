@@ -18,16 +18,25 @@ function split(said) {
 
 // O elemento de que a mensagem fala: “[apontar] 12”, “[apontar] Salvar”, “[apontar] 640,300” ou, uma área, “[apontar] 640,300,820,340”, em qualquer
 // linha. Com uma forma (“[apontar círculo] 12”), ela é desenhada em volta dele (marks.js). O marcador nunca aparece na tela.
-// → { said: o texto sem ele, ref: o primeiro, '' | '12' | 'Salvar' | { x, y } | { x, y, x2, y2 }, marks: [{ shape, ref }], só se houver }
-const POINT = /\s*\[apontar\b([^\]\n]*)\][ \t:]*([^\n[]*)\n?/gi, MAX_MARKS = 6;
+// À mão livre, “[apontar traço] 100,200 140,180 190,210 | 300,90 320,140”: os pontos de cada risco, e “|” entre um risco e outro.
+// → { said: o texto sem ele, ref: o primeiro, '' | '12' | 'Salvar' | { x, y } | { x, y, x2, y2 } | { strokes }, marks: [{ shape, ref }], só se houver }
+const POINT = /\s*\[apontar\b([^\]\n]*)\][ \t:]*([^\n[]*)\n?/gi, MAX_MARKS = 6, MAX_POINTS = 300;
+function strokes(what) {
+  let left = MAX_POINTS;
+  const all = what.split('|').map(s => [...s.matchAll(/(\d+)\s*,\s*(\d+)/g)].map(m => ({ x: +m[1], y: +m[2] })).slice(0, left > 0 ? left : 0).filter(() => left-- > 0)).filter(s => s.length > 1);
+  return /^[\d\s,;|]+$/.test(what) && all.length ? { strokes: all } : null;
+}
 function pointed(said) {
   let ref = '';
-  const marks = [], rest = String(said).replace(POINT, (all, shape, what) => {
+  const marks = [], rest = String(said).replace(POINT, (all, word, what) => {
+    let shape = shapeOf(word);
+    const free = shape === 'traco' ? strokes(what) : null;
+    if (shape === 'traco' && !free) shape = 'circulo'; // mandou um elemento, e não um caminho
     what = what.trim().replace(/^["“”']+|["“”'.]+$/g, '').slice(0, 300);
     const n = /^\d+(?:\s*[,;x]\s*\d+)+$/.test(what) ? what.match(/\d+/g).map(Number) : [];
-    const one = n.length === 2 ? { x: n[0], y: n[1] } : n.length === 4 ? { x: n[0], y: n[1], x2: n[2], y2: n[3] } : what;
+    const one = free ? free : n.length === 2 ? { x: n[0], y: n[1] } : n.length === 4 ? { x: n[0], y: n[1], x2: n[2], y2: n[3] } : what;
     ref = ref || one;
-    if (one && shapeOf(shape) && marks.length < MAX_MARKS) marks.push({ shape: shapeOf(shape), ref: one });
+    if (one && shape && marks.length < MAX_MARKS) marks.push({ shape, ref: one });
     return '\n';
   });
   return { said: rest.trim(), ref, ...(marks.length ? { marks } : {}) };

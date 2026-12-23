@@ -27,6 +27,7 @@ Nada fica fixo na tela. O 2M Listen mora no **ícone perto do relógio** do Wind
 Aperte **Ctrl+Alt+L**, espere o “Pode falar” e diga o que quer fazer no computador.
 - **Ctrl+Alt+L**: começa a ouvir; durante a sessão, desliga e liga o microfone.
 - **Ctrl+Alt+O**: abre e fecha as **configurações**. Se houver uma confirmação na tela, **permite** o que ela pede; se houver uma pergunta, leva o teclado até ela.
+- **Ctrl+Alt+D**: liga e desliga a **caneta**, para desenhar à mão livre sobre a tela, com ou sem sessão.
 - **Ctrl+Alt+P**: encerra a sessão.
 - **Ícone**: um clique abre as configurações; o botão direito abre o menu. O ponto colorido indica o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta; cinza, sem microfone; sem ponto, parado. Pelo teclado: Win+B, setas e Enter.
 - **Por voz**, durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”. Só “abra as configurações” pergunta se são as do app, do Windows ou do programa em uso.
@@ -52,6 +53,15 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - Fora da sessão o app não olha a tela: os avisos aparecem embaixo, no centro, ou em outro canto se o mouse estiver ali.
 
   A mensagem some sozinha depois do tempo de leitura (com o mouse em cima, espera) ou no **×**. Perguntas ficam até você responder ou dispensar. A conversa completa fica no painel, em **Conversa**.
+- **Contexto do computador**: ao iniciar a sessão, o app lê quais programas e janelas estão abertos, e a IA recebe essa lista no primeiro pedido; nos seguintes, só o que mudou. Com ela, “volte para a planilha” ou “aquela página do clima” vão direto ao que já está aberto.
+  - **Janelas e programas**: vem ligado. Vai o nome do programa e o título da janela. Desligue em **Configurações → Contexto do computador**.
+  - **Abas dos navegadores** (Chrome, Edge, Firefox, Brave, Opera e Vivaldi): só com a sua autorização, nas configurações ou quando um pedido precisar delas (uma vez ou sempre). Sem ela, o app nem lê as abas, e a lista diz só que o navegador está aberto. Vão os títulos e o endereço da aba que está à frente em cada janela; o endereço das outras o navegador não informa. No Edge minimizado, num navegador ainda carregando e num site aberto como programa, as abas não aparecem, e a lista diz só que o navegador está aberto.
+  - **O que fica de fora**: janelas anônimas, títulos e caminhos de páginas de banco, pagamento, login, senha e saúde (vai só o domínio), o conteúdo de cofres de senhas, e-mails e números compridos nos títulos, e, nos endereços, tudo o que vem depois de “?” ou “#”. O filtro reconhece palavras e formatos conhecidos, não tudo: um título com outro dado pessoal passa. Isso vale para a lista: a janela que está em uso continua sendo lida e capturada como sempre, mesmo que seja uma dessas.
+  - **Conferir**: “O que foi enviado nesta sessão”, no mesmo lugar, mostra a última lista. Ela não é gravada em arquivo.
+- **Desenhar na tela à mão livre**: **Ctrl+Alt+D**, “quero desenhar na tela” ou o botão direito no ícone. Desenhe com o mouse sobre qualquer programa; **Esc** ou **Concluir** devolve o mouse. Os traços ficam numa camada transparente: não tocam no programa nem em arquivos, não tomam o foco e não são gravados.
+  - **Para mostrar do que você fala**: circule ou risque algo e pergunte “o que é isto?”. O pedido leva a captura daquele monitor e onde passam os traços.
+  - **Somem** 30 segundos depois de concluir, quando o assistente age, no pedido seguinte ao que os usou ou com “apague o desenho”. Com a caneta parada por 1 minuto, ela se desliga. Enquanto o assistente trabalha, ela não liga.
+  - **O assistente também desenha à mão livre**, quando um círculo ou uma seta não bastam: um caminho entre dois lugares, o contorno de algo irregular.
 - **Bloco de Notas, para textos compridos**: uma lista, um resumo ou um rascunho que você pediu abre lá, onde dá para rolar, copiar e usar o leitor de tela. Se uma resposta não couber na legenda, use **Ler no Bloco de Notas** ou diga “mostre a resposta no bloco de notas”.
   Ele não é usado para tudo porque toma o foco do programa em uso. Os 20 últimos textos ficam em `assistente-textos`; para guardar um, use **Salvar como**.
 - **Atualização**: quando há uma versão mais nova que a que está em uso, um aviso com o botão **Atualizar** passa pela legenda e fica no painel e no menu do ícone. O app confere ao abrir e a cada 30 minutos.
@@ -111,10 +121,10 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 - Botão direito no ícone: começar a ouvir, interromper, ligar e desligar o microfone, escolher a IA, o modelo e o esforço, ver os comandos lembrados e as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
 ## Dados e privacidade
-Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas. Para escolher onde a legenda aparece, o app também mede quanto conteúdo há em cada parte da tela; isso não é guardado nem enviado.
+Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), a lista das janelas abertas e, se você autorizou, das abas dos navegadores (veja **Contexto do computador**, acima), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas. Para escolher onde a legenda aparece, o app também mede quanto conteúdo há em cada parte da tela; isso não é guardado nem enviado.
 
 Tudo fica em `%APPDATA%\2M Listen`:
-- `assistente.json`: IA, modelo de cada uma, esforço e última lista de modelos do Codex, toques ligados ou não e posição do botão.
+- `assistente.json`: IA, modelo de cada uma, esforço e última lista de modelos do Codex, toques e contexto do computador ligados ou não e posição do botão.
 - `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
 - `assistente-comandos.json`: os comandos que você pediu para lembrar. Quando você usa um deles, ou diz uma frase parecida, o que foi guardado vai junto com o pedido para a IA.
 - `assistente-permissoes.json`: o que você liberou com “Permitir sempre”.
@@ -139,10 +149,12 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/cues.js`: os toques, gerados pelo próprio app, e quando cada um soa.
 - `assistant/gate.js`: o que precisa de confirmação e o que pode ser liberado. `assistant/permissions.js`: o que foi liberado. `assistant/approve-keys.js`: Enter e Esc na confirmação. `assistant/cursor.js`: a seta na tela.
 - `assistant/marks.js`: as formas desenhadas na tela, só as contas. `assistant/draw.js`: as janelas em que elas aparecem, uma por monitor. `assistant/draw.html`, `draw-ui.js` e `draw.css`: a página.
+- `assistant/context.js`: o que a IA fica sabendo das janelas e abas abertas, e o que é escondido. Quem lê é o `helper.cs` (`windows` e `tabs`).
+- `assistant/sketch.js`: a caneta do usuário. `assistant/sketch.html`, `sketch-ui.js` e `sketch.css`: a página dela. `assistant/stroke.js`: as contas do traço à mão livre, também usadas pelos desenhos da IA.
 - `assistant/update.js`: a atualização. No app instalado, pelo repositório de downloads (`electron-updater`); na pasta, pelo Git (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
 - `electron-builder.yml` e `build/`: o instalador e as imagens dele. `npm run empacotar` gera `dist/2M-Listen-Instalador.exe`.
 - **Publicar uma versão**: faça o push na `main`. O GitHub (`.github/workflows/publicar.yml`) roda os testes, monta o instalador e publica em [2m-listen-downloads](https://github.com/marcoantonio567/2m-listen-downloads), que é público; o código continua privado. Mudanças só no README ou em `test/` não publicam.
   - **Número**: aumente com `npm version minor --no-git-tag-version` (ou `patch`). Sem isso, o robô soma 1 ao último número publicado, mas quem usa a pasta do projeto não é avisado.
   - **Segredo `DOWNLOADS_TOKEN`** (Settings → Secrets and variables → Actions): um token *fine-grained* só do `2m-listen-downloads`, com *Contents: Read and write*. Quando ele vencer, a publicação falha até ser trocado.
 - `assistant/messages.js`: o que aparece na legenda e por quanto tempo. `assistant/place.js`: onde ela, a pergunta e a confirmação aparecem. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações. `assistant/notes.js`: o Bloco de Notas.
-- `npm test` roda os testes. `npm run telas` abre as janelas de verdade, com a IA e o microfone simulados, e confere cada uma; `-- --so=cursor` roda só as etapas com essa palavra, e `--escala=1.5` imita um monitor em 150%.
+- `npm test` roda os testes. `npm run telas` abre as janelas de verdade, com a IA e o microfone simulados, e confere cada uma; `-- --so="iniciar|caneta"` roda só as etapas com uma dessas palavras (as que usam a sessão precisam de `iniciar`), e `--escala=1.5` imita um monitor em 150%.

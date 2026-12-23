@@ -12,6 +12,11 @@ test('fechar vale com elas abertas, ou se disser de quem são', () => {
   all('close', ['Feche as configurações', 'Pode fechar as configurações'], { open: true });
   all('', ['Feche as configurações']); all('close', ['Feche as configurações do assistente']);
 });
+test('a caneta: quem desenha é o usuário; pedir um desenho é tarefa da IA', () => {
+  all('sketch', ['Quero desenhar na tela', 'Deixa eu desenhar', 'Vou desenhar à mão livre na tela', 'Ligue a caneta', 'Modo desenho', 'Ativar o modo de desenho']);
+  all('', ['Desenhe um círculo no botão', 'Desenhe uma casa', 'Quero desenhar um gato no Paint', 'Abra o desenho', 'Apague o desenho', 'Limpe a tela']);
+  all('erase', ['Apague o desenho', 'Limpe a tela', 'Pode tirar os meus rabiscos'], { drawn: true }); all('', ['Apague a linha', 'Apague o desenho do Paint'], { drawn: true });
+});
 test('conversa e Bloco de Notas', () => {
   all('talk', ['Mostre a conversa do assistente', 'Mostrar o histórico do 2M Listen', 'Abra a nossa conversa']);
   all('note', ['Mostre a resposta no bloco de notas', 'Abra a sua resposta no Bloco de Notas', 'coloque o que você disse no bloco de notas']);

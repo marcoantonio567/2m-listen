@@ -26,7 +26,7 @@ function createDrawings({ popup }) {
   const hide = (o) => { if (o.w.isDestroyed() || !o.w.isVisible()) return; o.w.webContents.send('assistant:event', { paths: [] }); o.w.hide(); };
 
   return {
-    // marks: [{ shape, parts: retângulos do elemento }]; look(monitor): quanto conteúdo há em cada parte dele, para a seta escolher o lado.
+    // marks: [{ shape, parts: retângulos do elemento, strokes: só no traço à mão livre }]; look(monitor): quanto conteúdo há em cada parte dele, para a seta escolher o lado.
     // Troca o que estava desenhado. Devolve o que cada um ocupa, na mesma ordem: { shape, id do monitor, bounds }, ou null se não deu
     async show(marks, { look = async () => null } = {}) {
       const mine = ++turn;
@@ -35,7 +35,7 @@ function createDrawings({ popup }) {
       const maps = new Map();
       for (const [i, m] of marks.entries()) if (m.shape === 'seta' && !maps.has(on[i].id)) maps.set(on[i].id, await look(on[i]));
       const list = marks.map((m, i) => {
-        const d = draw(m.shape, m.parts, on[i].bounds, { map: maps.get(on[i].id), others: targets.filter((t, j) => j !== i) });
+        const d = draw(m.shape, m.parts, on[i].bounds, { map: maps.get(on[i].id), others: targets.filter((t, j) => j !== i), strokes: m.strokes });
         return d && { shape: m.shape, id: on[i].id, ...d };
       });
       const groups = new Map();

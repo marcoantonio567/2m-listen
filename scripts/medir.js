@@ -12,8 +12,8 @@ const engine = arg('ia', 'codex'), fast = !has('normal');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const median = (a) => { a = [...a].sort((x, y) => x - y); return a.length ? (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2 : 0; };
 
-// ---------------------------------------------------------------- a área de trabalho de mentira, com as demoras medidas no helper.exe
-const DELAY = { list: 50, front: 8, still: 34, probe: 20, probeFocus: 17, shot: 117, windows: 54, click: 170, text: 100, keys: 40, activate: 130, scroll: 60 };
+// ---------------------------------------------------------------- a área de trabalho de mentira, com as demoras medidas no helper.exe (digitar: ~0,4 ms por caractere, em lotes)
+const DELAY = { list: 50, front: 8, still: 34, probe: 20, probeFocus: 17, shot: 117, windows: 54, click: 170, keys: 40, activate: 130, scroll: 60 };
 const el = (name, type, more = {}) => ({ name, type, ...more });
 const PAGES = {
   form: () => ({ process: 'msedge', title: 'Cadastro de clientes - Edge', texts: ['Cadastro de clientes', 'Reunião de equipe marcada para 14h30'], els: [el('Voltar', 'Button'), el('Barra de endereços e de pesquisa', 'Edit', { value: 'app.exemplo.com/cadastro' }), el('Nome', 'Edit', { value: '' }), el('Cidade', 'Edit', { value: '' }), el('Receber avisos', 'CheckBox', { state: 'desmarcado' }), el('Enviar', 'Button'), el('Cancelar', 'Button')] }),
@@ -59,7 +59,7 @@ function desktop() {
     if (!page) throw new Error(`Não achei “${t}” no Menu Iniciar.`);
     return { label: page.title, web: /^(https?|ms-settings):/.test(t), exact: true, open: async () => { await sleep(300); go(page); } };
   };
-  return { st, go, resolve, desk: { close() {}, call: async (op, a = {}) => { await sleep(DELAY[op] || 10); return ops[op] ? ops[op](a) : {}; } } };
+  return { st, go, resolve, desk: { close() {}, call: async (op, a = {}) => { await sleep(op === 'text' ? 2 + Math.round(String(a.text || '').length * 0.4) : DELAY[op] || 10); return ops[op] ? ops[op](a) : {}; } } };
 }
 
 // ---------------------------------------------------------------- o roteiro: pedido e como saber se deu certo

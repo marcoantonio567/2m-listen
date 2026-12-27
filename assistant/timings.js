@@ -31,8 +31,19 @@ class Request {
     if (type === 'message_stop' && this.from) { this.add('modelo_resposta', now - this.from); this.from = 0; this.ready = now; }
   }
   sent() { this.ready = performance.now(); } // o app devolveu algo ao modelo: a próxima resposta conta a partir daqui
+  // um passo (clicar, digitar, abrir…) começa e termina: dá o tempo até a primeira ação e os intervalos entre uma ação e a seguinte,
+  // que incluem o que houver no meio (conferir a tela, a ida ao modelo, uma confirmação)
+  stepStart() {
+    const now = performance.now();
+    if (this.row.primeira_acao == null) this.row.primeira_acao = now - this.t0;
+    else if (this.stepEnd) (this.gaps ||= []).push(now - this.stepEnd);
+  }
+  stepDone() { this.stepEnd = performance.now(); }
+  extra(key, ms) { this.row[key] = (this.row[key] || 0) + ms; } // detalhe de uma etapa, só quando acontece (espera_pedida, espera_abrir)
+  failed() { this.row.erros = (this.row.erros || 0) + 1; } // uma ferramenta devolveu erro ao modelo
   end(fim) {
-    const r = { ...this.row, fim, total: performance.now() - this.t0 };
+    const r = { ...this.row, fim, total: performance.now() - this.t0 }, g = [...(this.gaps || [])].sort((a, b) => a - b);
+    if (g.length) Object.assign(r, { intervalo_mediano: (g[(g.length - 1) >> 1] + g[g.length >> 1]) / 2, intervalo_max: g.at(-1) });
     for (const k in r) if (typeof r[k] === 'number') r[k] = Math.round(r[k]);
     return r;
   }

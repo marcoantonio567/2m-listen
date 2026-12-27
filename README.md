@@ -128,7 +128,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
 - `assistente-comandos.json`: os comandos que você pediu para lembrar. Quando você usa um deles, ou diz uma frase parecida, o que foi guardado vai junto com o pedido para a IA.
 - `assistente-permissoes.json`: o que você liberou com “Permitir sempre”.
-- `assistente-tempos.jsonl`: duração de cada etapa dos pedidos, sem o conteúdo deles. `npm run tempos` mostra o resumo por dia.
+- `assistente-tempos.jsonl`: duração de cada etapa dos pedidos, sem o conteúdo deles: também o tempo até a primeira ação, o intervalo entre uma ação e a seguinte, os erros devolvidos à IA e, à parte, as esperas pedidas pela IA e as de abrir um programa. `npm run tempos` mostra o resumo por dia, com a proporção de pedidos que deram certo.
 - `assistente-execucoes.jsonl`: por pedido a uma IA, o horário, um ID aleatório, o provedor, o modelo e o esforço solicitados, anotados na sessão e confirmados, a fonte da confirmação, a duração e o resultado. Sem áudio, pedidos, respostas ou mensagens de erro. Ao passar de 256 KB, a metade mais antiga sai; para apagar tudo, **⚙ → Registro de execuções → Limpar registro**.
 - `assistente-voz`: modelo do reconhecimento de fala.
 - `assistente-bin`: auxiliar do Windows, compilado de `assistant/helper.cs` na primeira sessão.
@@ -140,6 +140,7 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/codex.js`: traduz o protocolo do Claude Code para o do Codex (`codex app-server`). `assistant/files.js`: arquivos e PowerShell no Codex, no lugar do terminal dele, que fica desligado para que tudo passe pelo `gate.js`.
 - `assistant/models.js`: escolha de modelo e esforço, comandos de voz sobre isso e diagnóstico. `assistant/runs.js`: registro das execuções.
 - `assistant/quick.js`: o que o modo rápido faz sem a IA. `scripts/medir.js`: `npm run medir` cronometra um roteiro fixo com a IA de verdade e uma área de trabalho simulada (nada é clicado; gasta um pouco do limite da conta). `-- --normal` mede sem o modo rápido e `-- --ia claude`, com o Claude. O roteiro também confere se a IA pergunta só quando o pedido tem mais de um sentido (`-- --so ijk`).
+- Digitação (`type()` em `assistant/session.js` e `Type()` em `assistant/helper.cs`): blocos de 300 caracteres, cada um num lote de `SendInput`, sem pausa por letra. Entre blocos, o app espera o campo mostrar o que já chegou, porque um programa lento perde letras se receber tudo de uma vez. Se o foco muda no meio, para e diz quanto já foi digitado. No fim, confere o campo: se o texto não estiver inteiro, não encerra sozinho com a frase final.
 - `assistant/recipes.js`: o que pode virar receita. `assistant/timings.js` e `scripts/tempos.js`: registro de tempos.
 - `assistant/commands.js`: os comandos lembrados: o que pode ser gravado, quando vale de novo e as frases que os controlam.
 - `assistant/helper.cs` e `helper.js`: mouse, teclado, leitura dos controles, capturas e microfone. `assistant/speech-local.js`: fala para texto, com [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache 2.0), com o idioma fixo em `LANGUAGE`.

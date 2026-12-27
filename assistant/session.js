@@ -24,6 +24,9 @@ const JOIN_MS = 15 * 1000;           // “…e escreva para o Arthur” ainda �
 const SCAN_MS = 5000;                // a leitura das janelas e abas vale por este tempo: é feita enquanto o usuário fala
 const SCAN_WAIT = 600;               // e o pedido espera por ela no máximo isto
 const POOR = 3;                      // menos controles que isto: o programa não se descreve bem e a imagem é necessária
+const TYPE_CHUNK = 300;              // digitar: caracteres por pedido ao helper (~0,4 ms cada); entre um pedido e outro dá para interromper
+const TYPE_CHECK_MS = 1500;          // digitar: quanto esperar o campo mostrar o texto inteiro antes de avisar que não confere
+const TYPE_PACE = 0.5;              // ms por caractere de folga entre blocos, quando o campo não diz o valor e não dá para ver se o programa acompanhou
 class Stop extends Error {}
 const UNANSWERED = 'Você já sugeriu o próximo passo e o usuário ainda não respondeu: nada mais pode ser feito agora. Encerre sem escrever mais nada.';
 const ASKED = 'Você já fez a única pergunta deste pedido. Não pergunte de novo, nem em texto. Siga com o sentido mais provável e diga no resultado o que escolheu. Se nenhum for mais provável, ou se errar tiver consequência (enviar, pagar, excluir), não faça: encerre dizendo em uma frase o que falta saber.';
@@ -876,8 +879,10 @@ class Session {
     if (this.time) this.time.row.receita = true;
     if (!recipe.fim) this.log('Repetindo uma tarefa que já deu certo');
     const done = [];
+    this.unchecked = '';
     const r = await this.exclusive(check => this.steps(recipe.passos, check, done));
-    return r.error ? { ok: false, done, error: r.error.message } : { ok: true };
+    // sem a IA, o que não deu para conferir não é dado como feito: ela assume, sabendo o que já foi
+    return r.error ? { ok: false, done, error: r.error.message } : this.unchecked ? { ok: false, done, error: this.unchecked } : { ok: true };
   }
   // fim: a frase final, se foi algo que o app sabe fazer; sem ela, era uma receita
   replayed(text, recipe, fim) {
@@ -1167,7 +1172,7 @@ class Session {
 
   // ------------------------------------------------------------ ferramentas de desktop (uma de cada vez)
   async runTool(name, args) {
-    const fail = (text) => { if (this.rec) this.rec.ok = false; return { content: [{ type: 'text', text }], isError: true }; };
+    const fail = (text) => { if (this.rec) this.rec.ok = false; this.time?.failed(); return { content: [{ type: 'text', text }], isError: true }; };
     if (this.draft) await this.draft.ready; // pedido adiantado: nada é feito antes de a pessoa terminar de falar
     if (this.interrupting) return fail('Interrompido pelo usuário.');
     if (this.closed) return fail(UNANSWERED);
@@ -1256,6 +1261,51 @@ class Session {
     if (r.changed) throw new Error('A janela em foco mudou antes da ação. Veja a tela de novo.');
   }
 
+  // Digita em blocos (o helper.cs manda cada bloco em lotes, sem pausa por caractere) e, entre um bloco e outro, espera o campo mostrar o que já foi:
+  // mandar tudo de uma vez a um programa lento estoura a fila de entrada dele e perde letras (medido: 917 de 10 mil). Entre blocos dá para interromper.
+  // Se o foco muda no meio, para e diz quanto já foi digitado, para o resto não ser digitado de novo. No fim confere o campo, se ele disser o valor.
+  async type(text, el, check) {
+    this.d.overlay.acted?.(); // o que está desenhado deixa de valer
+    const flat = (s) => String(s || '').replace(/\r/g, '').replace(/\s+/g, ' ').trim();
+    const read = async () => { try { const v = await this.desk.call('probeFocus', { value: 1 }); return v.hwnd === el.hwnd && typeof v.value === 'string' ? flat(v.value) : null; } catch { return null; } };
+    // só campos de texto dizem o valor; num documento ou numa página inteira, a espera entre blocos é pelo tempo
+    let readable = TYPE_CHUNK < text.length && (el.type === 'Edit' || el.type === 'ComboBox') && (await read()) !== null;
+    for (let i = 0; i < text.length;) {
+      const piece = text.slice(i, i + TYPE_CHUNK);
+      let r;
+      for (let tries = 0; ; tries++) {
+        check();
+        r = await this.desk.call('text', { text: piece, hwnd: el.hwnd, avoid: this.d.overlay.hwnd() });
+        if (!r.busy || r.typed) break; // com parte já digitada, segue do ponto em que parou, sem repetir
+        if (tries >= 100) throw new Error('O usuário está com uma tecla (Ctrl, Alt, Shift ou Win) apertada. Espere um pouco e tente de novo.');
+        await sleep(50);
+      }
+      const typed = r.typed ?? (r.busy || r.changed || r.overlay ? 0 : piece.length);
+      i += typed;
+      const left = text.length - i;
+      if (r.overlay || r.changed) {
+        const done = i ? ` Já foram digitados ${i} de ${text.length} caracteres (até “${text.slice(Math.max(0, i - 30), i)}”): não digite de novo esse começo; confira o campo.` : '';
+        throw new Error((r.overlay ? 'Uma janela do assistente ficou com o foco.' : 'A janela em foco mudou durante a digitação.') + done);
+      }
+      if (!left) break;
+      if (r.busy) { await sleep(50); continue; }
+      // o programa acompanhou? (o fim do que já foi aparece no campo)
+      const tail = flat(text.slice(Math.max(0, i - 40), i));
+      if (readable && tail) {
+        const end = Date.now() + 3000;
+        for (let v = await read(); v !== null && !v.includes(tail) && Date.now() < end; v = await read()) await this.clock('espera', sleep(15));
+      } else await this.clock('espera', sleep(Math.round(typed * TYPE_PACE)));
+    }
+    // conferência: o texto está inteiro no campo? Se não, o resultado não é dado como certo (agir não encerra sozinho com fim)
+    // (a acessibilidade de alguns programas, como o Chromium, mostra o valor com atraso: espera um pouco antes de concluir que faltou algo)
+    if (el.type === 'Edit' || el.type === 'ComboBox') {
+      const want = flat(text), end = Date.now() + TYPE_CHECK_MS;
+      let v = await read();
+      while (v !== null && want && !v.includes(want) && Date.now() < end) { await this.clock('espera', sleep(25)); v = await read(); }
+      if (v !== null && want && !v.includes(want)) this.unchecked = `O texto digitado não aparece inteiro em “${el.name || 'campo'}”. Confira o campo antes de seguir e não digite de novo o que já está lá.`;
+    }
+  }
+
   point(x, y) {
     const s = this.shots;
     if (!s) throw new Error('Use ver_tela primeiro.');
@@ -1310,11 +1360,12 @@ class Session {
     this.ahead = null;
     for (const [i, p] of list.entries()) {
       this.now = { p, rest: list.slice(i + 1) };
-      if (this.time) this.time.row.passos++;
+      const time = this.time;
+      if (time) { time.row.passos++; time.stepStart(); }
       try { await this.step(p, i > 0, i < list.length - 1, check); } catch (e) {
         if (!(e instanceof Stop)) e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message}`;
         throw e;
-      } finally { this.now = null; }
+      } finally { this.now = null; time?.stepDone(); }
       done.push([p.acao, p.nome || p.alvo?.nome || p.texto || p.teclas || ''].join(' ').trim());
     }
   }
@@ -1401,19 +1452,22 @@ class Session {
 
     if (name === 'agir') {
       const done = [], was = JSON.stringify(this.els);
-      this.moved = this.risked = false;
+      this.moved = this.risked = false; this.unchecked = '';
       try { await this.steps(a.passos || [], check, done); } catch (e) {
         if (e instanceof Stop) throw e;
         if (this.rec) this.rec.ok = false;
+        this.time?.failed();
         // o modelo recebe o que falhou já com a tela atual, para corrigir sem outra consulta
         return [{ type: 'text', text: `${e.message}\nFeitos antes: ${done.join('; ') || 'nenhum'}. Os seguintes não foram executados.` }, ...await this.look()];
       }
       // o que pediu confirmação sempre é conferido na tela; e, se nada mudou, “fim” estaria errado (só o volume não aparece aqui)
       const media = (a.passos || []).every(p => p.acao === 'teclas' && MEDIA.test(gate.normKeys(p.teclas)));
-      if (this.fast && String(a.fim || '').trim() && !this.risked && (this.moved || media)) return Object.assign([{ type: 'text', text: 'Feito. O app já mostrou a frase final ao usuário: encerre sem escrever mais nada.' }], { fim: String(a.fim).trim() });
+      // e o que não pôde ser conferido (o texto não aparece inteiro no campo) também
+      const unchecked = this.unchecked ? [{ type: 'text', text: this.unchecked }] : [];
+      if (this.fast && String(a.fim || '').trim() && !this.risked && !unchecked.length && (this.moved || media)) return Object.assign([{ type: 'text', text: 'Feito. O app já mostrou a frase final ao usuário: encerre sem escrever mais nada.' }], { fim: String(a.fim).trim() });
       const now = await this.look(1200, a.imagem === true);
       const idle = !this.moved && JSON.stringify(this.els) === was;
-      return [{ type: 'text', text: idle ? 'Feito, mas nada mudou na tela nem nos controles.' : 'Feito.' }, ...now];
+      return [{ type: 'text', text: idle ? 'Feito, mas nada mudou na tela nem nos controles.' : 'Feito.' }, ...unchecked, ...now];
     }
     if (name === 'perguntar') return this.question(a, check);
     if (name === 'mostrar_texto') {
@@ -1430,7 +1484,8 @@ class Session {
       if (a.monitor != null) this.monitor = a.monitor;
       return this.look(1200, true);
     }
-    if (name === 'esperar') { await pause(Math.max(0, Math.min(10, a.segundos || 1)) * 1000); return this.look(1200, true); }
+    // espera pedida pelo modelo: fica também à parte no registro, para não se confundir com a do app
+    if (name === 'esperar') { const t = performance.now(); await pause(Math.max(0, Math.min(10, a.segundos || 1)) * 1000); this.time?.extra('espera_pedida', performance.now() - t); return this.look(1200, true); }
 
     if (['clicar', 'arrastar', 'mover', 'rolar'].includes(name)) {
       const p = opt.el ? { x: opt.el.x, y: opt.el.y } : this.point(a.x, a.y);
@@ -1497,8 +1552,7 @@ class Session {
       else {
         // seleciona tudo assim porque campos de programas antigos ignoram ctrl+a
         if (opt.replace) for (const keys of ['ctrl+home', 'ctrl+shift+end']) await this.act('keys', { keys, hwnd: el.hwnd }, check);
-        // em pedaços, para dar para interromper no meio
-        for (let i = 0; i < text.length; i += 40) await this.act('text', { text: text.slice(i, i + 40), hwnd: el.hwnd }, check);
+        await this.type(text, el, check);
       }
       return name === 'digitar' ? after(500, 100, el) : after(500, 250, el);
     }
@@ -1539,7 +1593,8 @@ class Session {
       await before();
       await target.open();
       // com passos a seguir, eles só podem agir na janela nova: espera mais por ela e, se não vier, para
-      const now = await this.appeared(was, target.web, opt.more ? 8000 : opt.sure ? 3000 : 1800, check);
+      const t = performance.now(), now = await this.appeared(was, target.web, opt.more ? 8000 : opt.sure ? 3000 : 1800, check);
+      this.time?.extra('espera_abrir', performance.now() - t); // até a janela aparecer na frente (ou desistir)
       if (!now && opt.sure && same(was.title).includes(same(target.label))) return ''; // já era a janela em uso
       if (!now && (opt.more || opt.process || opt.sure)) throw new Error(`${target.label} ainda não apareceu na frente (ou já estava aberto). Confira a tela antes de seguir.`);
       if (opt.process && now.process !== opt.process) throw new Error(`Abriu outra janela no lugar de ${target.label}.`);

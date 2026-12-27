@@ -212,7 +212,7 @@ static class Desktop {
     switch (op) {
       case "shot": return Shot(I(m, "screen"), I(m, "maxW", 1366));
       case "probe": return Probe(() => AutomationElement.FromPoint(new System.Windows.Point(x, y)), Root(Native.WindowFromPoint(new Point(x, y))), S(m, "name"), S(m, "type"));
-      case "probeFocus": return Probe(() => AutomationElement.FocusedElement, Native.GetForegroundWindow());
+      case "probeFocus": return Probe(() => AutomationElement.FocusedElement, Native.GetForegroundWindow(), "", "", I(m, "value") != 0);
       case "windows": return Windows(avoid);
       case "tabs": return Tabs(I(m, "limit", 600));
       case "list": return List(avoid, I(m, "limit", 1200));
@@ -251,11 +251,36 @@ static class Desktop {
         long fg = (long)Native.GetForegroundWindow();
         if (fg == avoid) return Flag("overlay");
         if (L(m, "hwnd") != 0 && fg != L(m, "hwnd")) return Flag("changed");
-        if (op == "text") foreach (char c in S(m, "text")) { Native.Char(c); Thread.Sleep(4); }
-        else Keys(S(m, "keys"), avoid != 0);
+        if (op == "text") return Type(S(m, "text"), L(m, "hwnd"), avoid);
+        Keys(S(m, "keys"), avoid != 0);
         return new Dict();
     }
     throw new Exception("operação desconhecida: " + op);
+  }
+
+  // Digita em lotes: um SendInput por até TypeBatch caracteres, em vez de um por caractere com pausa (4,5 ms por caractere medidos antes).
+  // Antes de cada lote confere de novo o foco e as teclas do usuário; se algo mudou, para e diz quantos já foram ("typed"), para ninguém digitar de novo.
+  // Enter e Tab vão sozinhos e esperam um pouco: podem fazer o programa agir (enviar, pular de campo, aceitar uma sugestão).
+  const int TypeBatch = 16;
+  static Dict Type(string text, long hwnd, long avoid) {
+    int i = 0;
+    while (i < text.Length) {
+      if (i > 0) {
+        string why = ModifierHeld() ? "busy" : (long)Native.GetForegroundWindow() == avoid ? "overlay" : hwnd != 0 && (long)Native.GetForegroundWindow() != hwnd ? "changed" : null;
+        if (why != null) { var r = Flag(why); r["typed"] = i; return r; }
+      }
+      int n = 0;
+      if (text[i] == '\n' || text[i] == '\t' || text[i] == '\r') { Native.Char(text[i]); n = 1; } // \r: nada, como antes
+      else {
+        while (n < TypeBatch && i + n < text.Length && text[i + n] != '\n' && text[i + n] != '\t' && text[i + n] != '\r') n++;
+        if (n == TypeBatch && char.IsHighSurrogate(text[i + n - 1])) n--; // o par de um emoji vai junto
+        if (n == 0) n = 1;
+        Native.Chars(text, i, n);
+      }
+      i += n;
+      Thread.Sleep(text[i - 1] == '\n' || text[i - 1] == '\t' ? 15 : 1);
+    }
+    return new Dict { { "typed", i } };
   }
 
   static void Click(int x, int y, string button, int count) {
@@ -582,7 +607,8 @@ static class Desktop {
 
   // O que há no ponto (ou com o foco): é o que decide se a ação precisa de confirmação.
   // Com name/type, "match" diz se o controle esperado está mesmo ali (ele próprio ou o que o contém).
-  static Dict Probe(Func<AutomationElement> find, IntPtr hwnd, string name = "", string type = "") {
+  // value: devolve também o valor do controle (até 20000 caracteres), para conferir o que foi digitado. Nunca o de um campo de senha.
+  static Dict Probe(Func<AutomationElement> find, IntPtr hwnd, string name = "", string type = "", bool value = false) {
     var r = new Dict { { "hwnd", (long)hwnd }, { "title", Title(hwnd) }, { "process", Proc(hwnd) }, { "known", false },
       { "name", "" }, { "type", "" }, { "help", "" }, { "password", false } };
     var t = Task.Run(() => {
@@ -608,6 +634,10 @@ static class Desktop {
       var c = pick.Current;
       d["name"] = c.Name ?? ""; d["type"] = Kind(c.ControlType);
       d["help"] = ((c.HelpText ?? "") + " " + (c.AutomationId ?? "")).Trim(); d["password"] = c.IsPassword; d["known"] = true;
+      if (value && !c.IsPassword) {
+        object vp;
+        if (pick.TryGetCurrentPattern(ValuePattern.Pattern, out vp)) { var v = ((ValuePattern)vp).Current.Value ?? ""; d["value"] = v.Length > 20000 ? v.Substring(v.Length - 20000) : v; }
+      }
       return d;
     });
     try { if (t.Wait(1500) && t.Result != null) foreach (var kv in t.Result) r[kv.Key] = kv.Value; } catch { }
@@ -763,5 +793,11 @@ static class Native {
     if (c == '\n') { Key(0x0D, false); Key(0x0D, true); return; }
     if (c == '\t') { Key(0x09, false); Key(0x09, true); return; }
     Push(K(0, c, 4), K(0, c, 6));
+  }
+  // n caracteres (sem Enter nem Tab) num SendInput só: o Windows os põe na fila juntos e na ordem
+  public static void Chars(string s, int from, int n) {
+    var a = new INPUT[n * 2];
+    for (int i = 0; i < n; i++) { char c = s[from + i]; a[2 * i] = K(0, c, 4); a[2 * i + 1] = K(0, c, 6); }
+    Push(a);
   }
 }

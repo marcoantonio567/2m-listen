@@ -1,26 +1,48 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; }
+/* --cap: o tamanho escolhido em Aparência e acessibilidade (1 = 100%). Tudo abaixo é em em, para crescer junto */
+:root { --cap: 1; }
 /* a janela fica do tamanho disto: não sobra área invisível tapando os programas */
-#all { position: absolute; top: 0; left: 0; width: max-content; display: flex; flex-direction: column; align-items: center; gap: 6px; font: 15.5px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: #f3f4f6; }
+#all { position: absolute; top: 0; left: 0; width: max-content; display: flex; flex-direction: column; align-items: center; gap: .4em; font: calc(15.5px * var(--cap)) / 1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: #f3f4f6; }
 #list { display: contents; }
-.msg, #live { background: rgba(20, 23, 27, .94); border: 1px solid #4a525f; border-radius: 12px; animation: in .16s ease-out; }
-.msg { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; max-width: 480px; padding: 8px 8px 8px 16px; }
+.msg, #live { background: rgba(20, 23, 27, .94); border: 1px solid #4a525f; border-radius: .78em; animation: in .16s ease-out; }
+.msg { display: grid; grid-template-columns: 1fr auto; gap: 0 .4em; max-width: 31em; padding: .5em .5em .5em 1em; }
 .msg.aviso { border-color: #e3b350; }
 .msg.erro { border-color: #e06363; }
-.text { margin: 2px 0; overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
-button { font: inherit; color: #c3c8d0; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.text { margin: .13em 0; overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+button { font: inherit; color: #c3c8d0; background: none; border: 0; border-radius: .4em; cursor: pointer; }
 button:hover { color: #fff; background: #333a45; }
-.close { width: 28px; height: 28px; padding: 0; font-size: 19px; line-height: 1; }
-.go { grid-column: 1; justify-self: start; margin: 6px 0 4px; padding: 5px 14px; color: #1a120c; background: #e0895a; font-size: 14px; font-weight: 600; }
+button:focus-visible { outline: 2px solid #e0895a; outline-offset: 1px; }
+.close { width: 1.47em; height: 1.47em; padding: 0; font-size: 1.23em; line-height: 1; }
+.go { grid-column: 1; justify-self: start; margin: .4em 0 .25em; padding: .35em 1em; color: #1a120c; background: #e0895a; font-size: .9em; font-weight: 600; }
 .go:hover { color: #1a120c; background: #f0a37a; }
-#live { display: flex; align-items: center; gap: 10px; max-width: 480px; padding: 6px 14px; font-size: 14px; color: #d5d9df; }
-#live i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #57b884; }
-#live.stop { padding-right: 6px; }
+#live { display: flex; align-items: center; gap: .65em; max-width: 34.4em; padding: .4em .9em; font-size: .9em; color: #d5d9df; }
+#live i { flex: none; width: .65em; height: .65em; border-radius: 50%; background: #57b884; }
+#live.stop { padding-right: .4em; }
 #live.stop i { background: #e3b350; }
 #said { min-width: 0; overflow-wrap: anywhere; }
-#int { flex: none; padding: 6px 14px; color: #fff; background: #d92f2f; font-weight: 700; }
+#int { flex: none; padding: .4em 1em; color: #fff; background: #d92f2f; font-weight: 700; }
 #int:hover { background: #c22424; }
 #int:disabled { background: #4a525f; cursor: default; }
+
+/* alto contraste escolhido no app: fundo preto opaco, texto branco, bordas grossas e cores fortes para aviso e erro */
+.contrast #all { color: #fff; }
+.contrast .msg, .contrast #live { background: #000; border: 2px solid #fff; }
+.contrast .msg.aviso { border: 3px solid #ffd400; }
+.contrast .msg.erro { border: 3px solid #ff5c5c; }
+.contrast #live { color: #fff; }
+.contrast button { color: #fff; }
+.contrast button:hover { background: #333; }
+.contrast .go, .contrast .go:hover { color: #000; background: #ffd400; }
+.contrast button:focus-visible { outline: 3px solid #ffd400; }
+
+/* alto contraste do Windows: as cores do sistema, com borda em tudo o que é botão */
+@media (forced-colors: active) {
+  .msg, #live { border: 2px solid CanvasText; }
+  .msg.aviso, .msg.erro { border-width: 4px; }
+  button, .go, #int { border: 1px solid ButtonText; }
+  #live i { forced-color-adjust: none; }
+}
 @keyframes in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .msg, #live { animation: none; } }

@@ -23,7 +23,18 @@ function show(a) {
   $('card').scrollTop = 0;
   act('size', $('card').offsetWidth, $('card').scrollHeight + 2);
 }
-window.assistant.onEvent(({ ask: a, focus }) => { if (focus) $('options').firstElementChild?.focus(); else if (a) show(a); else { ask = null; typed = false; $('text').blur(); } });
+// do tamanho e do contraste da legenda (Aparência e acessibilidade); show() mede de novo
+function restyle(style) {
+  if (!style) return;
+  document.documentElement.style.setProperty('--cap', String((Number(style.size) || 100) / 100));
+  document.body.classList.toggle('contrast', !!style.contrast);
+}
+window.assistant.onEvent(({ ask: a, focus, style }) => {
+  restyle(style);
+  if (focus) $('options').firstElementChild?.focus();
+  else if (a) show(a);
+  else { ask = null; typed = false; $('text').blur(); }
+});
 $('card').addEventListener('submit', (e) => { e.preventDefault(); const text = $('text').value.trim(); if (text) answer({ text }); });
 $('cancel').onclick = () => answer(null);
 $('text').addEventListener('pointerdown', () => act('focus')); // só agora tira o foco do programa em uso

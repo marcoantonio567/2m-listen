@@ -1,6 +1,6 @@
 // A janela do 2M Listen aberta como painel: onde ela aparece e como as preferências salvas pela página chegam ao app.
 // Sem Electron aqui, para dar para testar (test/panel.test.js); quem usa é o index.js.
-const { clean } = require('./settings');
+const { clean, CAPTION_KEYS } = require('./settings');
 
 const PANEL = { width: 980, height: 700 }; // da primeira vez; depois, o tamanho e o lugar em que o usuário a deixou
 const MIN = { width: 400, height: 460 };   // abaixo disso, os botões essenciais não cabem
@@ -45,6 +45,8 @@ function applySettings(raw, ops) {
     if (r?.text) texts.push(r.text);
   };
   step(['textSize'], () => ops.textSize(c.textSize));
+  // a legenda vai junta: tamanho, tempo, lugar e contraste mudam a mesma janela
+  step(CAPTION_KEYS, () => ops.captions(Object.fromEntries(CAPTION_KEYS.filter(k => Object.hasOwn(c, k)).map(k => [k, c[k]]))));
   step(['sounds'], () => ops.sounds(c.sounds));
   step(['context'], () => ops.context(c.context));
   step(['tabs'], () => ops.tabs(c.tabs));

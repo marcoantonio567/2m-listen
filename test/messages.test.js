@@ -32,3 +32,18 @@ test('linha do que está acontecendo: só quando há o que dizer, e Interromper 
   assert.strictEqual(at({ micNote: 'Preparando' }).text, 'Preparando'); assert.strictEqual(at({ micNote: 'Preparando', mic: false }), null);
   assert.ok(at({ partial: 'palavra '.repeat(60) }).text.length < 100); assert.ok(at({ state: 'trabalhando', request: 'x '.repeat(300) }).text.length < 80);
 });
+test('tempo na tela escolhido pela pessoa: mais tempo, ou até dispensar; pergunta fica sempre', () => {
+  const { timed } = require('../assistant/messages');
+  assert.strictEqual(timed(4000, 1), 4000); assert.strictEqual(timed(4000, 2), 8000); assert.strictEqual(timed(4000, 0), Infinity); assert.strictEqual(timed(0, 3), Infinity);
+  let pace = 2;
+  const m = new Messages(() => {}, { pace: () => pace });
+  m.add({ kind: 'resposta', text: 'a', ms: 4000 });
+  m.tick(5000); assert.strictEqual(m.items.length, 1, 'com o dobro, ainda está');
+  m.tick(3500); assert.strictEqual(m.items.length, 0);
+  pace = 0; m.add({ kind: 'aviso', text: 'b', ms: 4000 }); m.tick(10 * 60000);
+  assert.strictEqual(m.items.length, 1, 'até dispensar'); m.dismiss(m.items[0].id); assert.strictEqual(m.items.length, 0);
+  m.add({ kind: 'resposta', text: 'exemplo', ms: 4000, pace: 1 }); m.tick(4500);
+  assert.strictEqual(m.items.length, 0, 'a mensagem pode trazer o seu próprio tempo (o exemplo das configurações)');
+  const old = new Messages(() => {}); old.add({ kind: 'resposta', text: 'c', ms: 4000 }); old.tick(4000);
+  assert.strictEqual(old.items.length, 0, 'sem escolha, o de sempre');
+});

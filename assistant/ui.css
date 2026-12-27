@@ -101,6 +101,23 @@ ul.items li .side { flex: none; display: flex; flex-wrap: wrap; justify-content:
 ul.items li.edit { display: block; }
 ul.items li.edit label { display: block; margin-bottom: .6rem; color: var(--muted); font-size: .95rem; }
 input[type=text] { display: block; width: 100%; margin-top: .2rem; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .65rem; user-select: text; }
+select { display: block; width: 100%; margin-top: .2rem; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: .4rem .55rem; }
+select:focus-visible, input[type=text]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* atalhos de voz: o formulário de criar e editar */
+.vsc-form { margin-top: .75rem; padding: .75rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); max-width: 36rem; }
+.vsc-form label.field { display: block; margin-top: .5rem; color: var(--muted); font-size: .95rem; }
+.vsc-form label.field:first-child { margin-top: 0; }
+ul.items li.editing { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* a prévia da legenda: as escolhas ainda não salvas, sem sair da janela (o exemplo de verdade é em “Mostrar um exemplo na tela”) */
+#cap-preview { --cap: 1; display: flex; flex-direction: column; align-items: center; gap: .4em; margin: .75rem 0 0; padding: 1rem; border: 1px dashed var(--line); border-radius: 6px; background: #3b4250; font-size: calc(1.15rem * var(--cap)); line-height: 1.45; overflow: hidden; }
+#cap-preview .cap-msg, #cap-preview .cap-live { display: flex; align-items: flex-start; gap: .6em; max-width: 100%; padding: .5em .6em .5em 1em; color: #f3f4f6; background: rgba(20, 23, 27, .94); border: 1px solid #4a525f; border-radius: .78em; }
+#cap-preview .cap-msg i { font-style: normal; color: #c3c8d0; }
+#cap-preview .cap-live { align-items: center; font-size: .9em; color: #d5d9df; }
+#cap-preview .cap-live i { flex: none; width: .65em; height: .65em; border-radius: 50%; background: var(--live); }
+#cap-preview.contrast .cap-msg, #cap-preview.contrast .cap-live { color: #fff; background: #000; border: 2px solid #fff; }
+#cap-preview.contrast .cap-msg i { color: #fff; }
 
 /* conversa */
 #view-conversa { display: flex; flex-direction: column; padding: 0; }
@@ -191,7 +208,7 @@ body.card.measure #panel { max-height: none; }
 
 /* ---------------------------------------------------------------- do Windows: alto contraste e animações */
 @media (forced-colors: active) {
-  #panel, #head, #nav, #savebar, #controls, .pick, button { border-color: CanvasText; }
+  #panel, #head, #nav, #savebar, #controls, .pick, button, select, .vsc-form, #cap-preview .cap-msg, #cap-preview .cap-live { border-color: CanvasText; }
   #tabs [role=tab][aria-selected=true], .pick:has(input:checked), #approval.active { outline: 2px solid Highlight; }
   .dot, #tabs .badge { forced-color-adjust: none; }
 }

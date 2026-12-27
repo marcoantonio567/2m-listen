@@ -97,3 +97,20 @@ test('salvar: a mensagem começa dizendo o que foi salvo', () => {
   assert.match(applySettings({ codexModel: 'x' }, ops).text, /^Nada foi salvo\./);
   assert.match(applySettings({}, ops).text, /^Nada para salvar\./);
 });
+
+test('salvar: a legenda vai junta, numa chamada só, logo depois do tamanho do texto', () => {
+  const calls = [], ops = Object.fromEntries(['textSize', 'captions', 'sounds', 'context', 'tabs', 'engine', 'claudeModel', 'fast', 'codex'].map(k => [k, (v) => { calls.push([k, v]); }]));
+  const r = applySettings({ captionTime: 0, sounds: false, captionSize: 150, textSize: 115, captionPlace: 'baixo', captionContrast: true }, ops);
+  assert.deepStrictEqual(calls, [['textSize', 115], ['captions', { captionSize: 150, captionTime: 0, captionPlace: 'baixo', captionContrast: true }], ['sounds', false]]);
+  assert.ok(r.ok);
+  calls.length = 0;
+  applySettings({ captionPlace: 'meio', captionSize: 125 }, ops);
+  assert.deepStrictEqual(calls, [['captions', { captionSize: 125 }]], 'o que não vale fica de fora');
+});
+
+test('salvar: se a legenda não grava, as quatro continuam como alteração', () => {
+  const ops = { captions: () => { throw new Error('disco cheio'); }, sounds: () => {} };
+  const r = applySettings({ captionSize: 150, captionContrast: true, sounds: false }, ops);
+  assert.deepStrictEqual(r.failed.sort(), ['captionContrast', 'captionSize']);
+  assert.deepStrictEqual(r.done, ['sounds']);
+});

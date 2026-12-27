@@ -291,3 +291,113 @@ test('ponto da captura só vale na mesma janela; e a legenda fica sabendo onde a
   assert.strictEqual(await s.locate({ ...about, title: 'Outra' }), null);
   s.stop();
 });
+
+// ---------------------------------------------------------------- recuperação: o que falhou, até onde chegou e o que falta
+const logs = (events, re) => events.filter(e => e.type === 'log' && re.test(e.text));
+test('passo que falha antes de agir: diz que nada chegou ao programa', async () => {
+  const a = make();
+  await a.s.say('clique');
+  assert.match((await a.claude.act({ acao: 'clicar', alvo: 'Inexistente' })).content[0].text, /Passo 1 \(clicar\) não deu certo: Não encontrei.*Nada deste passo chegou ao programa\./);
+  a.s.stop();
+  // a janela trocou na hora do clique: o helper.cs não manda o clique
+  const b = make({ over: { click: () => ({ changed: true }) } });
+  await b.s.say('clique');
+  assert.match((await b.claude.act({ acao: 'clicar', alvo: 4 })).content[0].text, /mudou antes da ação.*Nada deste passo chegou/);
+  b.s.stop();
+});
+test('o auxiliar falha no meio da ação: não dá para saber, e o app não tenta de novo sozinho', async () => {
+  const m = make({ over: { click: () => { throw new Error('O auxiliar não respondeu.'); } } });
+  await m.s.say('clique');
+  const r = await m.claude.act({ acao: 'clicar', alvo: 4 });
+  assert.match(r.content[0].text, /não respondeu\. Não dá para saber se este passo chegou ao programa: confira a tela antes de repetir\./);
+  assert.strictEqual(m.ops().filter(o => o === 'click').length, 1);
+  m.s.stop();
+});
+test('abrir que falha no meio: avisa que pode ter aberto, para não abrir outra cópia', async () => {
+  const { s, claude } = make();
+  let opened = 0;
+  s.d.resolve = async (n) => ({ label: n, open: async () => { opened++; throw new Error('O Windows não respondeu.'); } });
+  await s.say('abra a planilha');
+  assert.match((await claude.act({ acao: 'abrir', nome: 'Planilha' })).content[0].text, /Não dá para saber se este passo chegou/);
+  assert.strictEqual(opened, 1);
+  s.stop();
+});
+test('ação de risco que chegou ao programa antes do erro: não repetir, e repetir pede confirmação avisando', async () => {
+  let clicked = 0;
+  const m = make({ over: {
+    click: () => { clicked++; return {}; },
+    still: () => { if (clicked) throw new Error('O auxiliar parou.'); return { changed: true, moving: false }; },
+  } });
+  await m.s.say('envie');
+  let p = m.claude.act({ acao: 'clicar', alvo: 3 });
+  await until(() => m.s.card);
+  assert.doesNotMatch(m.s.card.items[0].detail, /já foi feito/);
+  m.s.answer(m.s.card.id, 'uma');
+  const r = await p;
+  assert.match(r.content[0].text, /O auxiliar parou\. Este passo chegou a agir no programa antes de falhar.*Era uma ação de risco: não a repita/);
+  assert.strictEqual(clicked, 1); // nada foi refeito sozinho
+  // a IA tenta de novo no mesmo pedido: a confirmação avisa que é repetição
+  p = m.claude.act({ acao: 'clicar', alvo: 3 });
+  await until(() => m.s.card);
+  assert.match(m.s.card.items[0].detail, /já foi feito uma vez neste pedido/);
+  m.s.answer(m.s.card.id, 'nao'); await p;
+  assert.strictEqual(clicked, 1);
+  m.claude.done();
+  // num pedido novo, enviar de novo é outra coisa: sem o aviso
+  await m.s.say('envie de novo');
+  p = m.claude.act({ acao: 'clicar', alvo: 3 });
+  await until(() => m.s.card);
+  assert.doesNotMatch(m.s.card.items[0].detail, /já foi feito/);
+  m.s.answer(m.s.card.id, 'nao'); await p;
+  m.s.stop();
+});
+test('feitos antes: com o nome do controle, e o que foi de risco marcado', async () => {
+  const { s, claude } = make();
+  await s.say('envie e siga');
+  const p = claude.act({ acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 'Inexistente' });
+  await until(() => s.card);
+  s.answer(s.card.id, 'uma');
+  assert.match((await p).content[0].text, /Passo 2 \(clicar\) não deu certo[\s\S]*Feitos antes: clicar Enviar \(ação de risco, já feita: não repita\)\. Os seguintes não foram executados\./);
+  // e, na mesma tarefa, a mesma ação pede confirmação dizendo que já foi feita
+  const again = claude.act({ acao: 'clicar', alvo: 'Enviar' });
+  await until(() => s.card);
+  assert.match(s.card.items[0].detail, /já foi feito uma vez/);
+  s.answer(s.card.id, 'nao'); await again;
+  s.stop();
+});
+test('interrompido no meio: o usuário vê o que foi feito e o que faltou, e a IA recebe o mesmo no próximo pedido', async () => {
+  let clicks = 0;
+  const m = make({ over: {
+    click: (a, st) => { clicks++; st.focus = st.els.find(e => e.x === a.x && e.y === a.y); return {}; },
+    still: () => { if (clicks === 2) { clicks++; m.s.interrupt(); } return { changed: true, moving: false }; },
+  } });
+  await m.s.say('preencha e envie');
+  const r = await m.claude.act({ acao: 'clicar', alvo: 4 }, { acao: 'clicar', alvo: 2 }, { acao: 'digitar', alvo: 1, texto: 'Ana' });
+  assert.ok(r.isError);
+  const [said] = logs(m.events, /^Parei/);
+  assert.ok(said, 'o usuário não ficou sabendo onde parou');
+  assert.match(said.text, /^Parei no passo 2 de 3\. Já feito: clicar Próximo\. Em andamento: clicar Luz \(chegou ao programa e pode ter ficado pela metade\)\. Não feito: digitar Ana\.$/);
+  await m.s.say('continue');
+  const note = m.claude.asked().at(-1).message.content[0].text;
+  assert.match(note, /No pedido “preencha e envie”, interrompido pelo usuário, o app parou no passo 2 de 3: já feito: clicar Próximo; em andamento: clicar Luz .*; não feito: digitar Ana\. Não repita o que já foi feito/);
+  assert.match(note, /\]\ncontinue$/);
+  assert.ok(!m.ops().includes('text')); // o passo que faltava não foi feito
+  m.s.stop();
+});
+test('interrompido antes de o único passo começar: nada a contar além de “interrompido”', async () => {
+  const m = make({ over: { still: async () => { m.s.interrupt(); return { changed: true }; } } });
+  await m.s.say('clique');
+  await m.claude.act({ acao: 'clicar', alvo: 4 });
+  assert.strictEqual(logs(m.events, /^Parei/).length, 0);
+  await m.s.say('outra coisa');
+  assert.doesNotMatch(m.claude.asked().at(-1).message.content[0].text, /interrompido pelo usuário, o app parou/);
+  m.s.stop();
+});
+test('receita que para no meio: o usuário fica sabendo o que ela já fez antes de a IA assumir', async () => {
+  const recipes = new Shelf(), m = make({ recipes });
+  await learn(m);
+  m.st.els[0].value = ''; // a luz continua marcada: a receita para no 2º passo
+  await m.s.say('preencher ana e ligar a luz');
+  assert.match(logs(m.events, /não está como da outra vez/).at(-1).text, /Já fiz: digitar Nome\. Continuando com o Claude\./);
+  m.s.stop();
+});

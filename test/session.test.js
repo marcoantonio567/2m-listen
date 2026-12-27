@@ -313,3 +313,26 @@ test('texto comprido vai para o Bloco de Notas, pela IA ou a pedido; e a IA não
   for (const teclas of ['ctrl+alt+o', 'Alt+Ctrl+L', 'control+alt+p', 'ctrl+ctrl+alt+o', 'ctrl+alt+a+o', 'ctrl + alt + ó', 'ctrl+alt+d']) assert.ok((await m.s.runTool('teclas', { teclas })).isError, teclas);
   assert.ok(!m.ops().includes('keys')); m.s.stop();
 });
+
+// ---- corrigir o que foi ouvido antes de uma ação de risco (heard.js)
+const logs = (m) => m.events.filter(e => e.type === 'log').map(e => e.text);
+async function heardThenRisky(text = 'Mande para o Pedro') {
+  const m = idle(danger);
+  say(m.s, text); await tick(40);
+  await m.s.runTool('ver_tela', {});
+  const click = m.s.runTool('clicar', { x: 1, y: 1 }); await tick();
+  return { ...m, click };
+}
+test('sem uma ação de risco na tela, “eu disse…” é um pedido comum', async () => {
+  const m = idle(); say(m.s, 'Eu disse abra o Gmail'); await tick(40);
+  assert.deepStrictEqual(orders(m), ['Eu disse abra o Gmail']); m.s.stop();
+});
+test('a lista de controles leva o rótulo provável dos que não têm nome, e o nome dele acha o controle', async () => {
+  const list = () => ({ title: 'Cadastro', process: 'app', els: [{ hwnd: 7, type: 'Edit', name: '', x: 400, y: 300, w: 200, h: 30 }, { hwnd: 7, type: 'Button', name: 'Salvar', x: 400, y: 400, w: 80, h: 30 }, { hwnd: 7, type: 'Button', name: 'Voltar', x: 500, y: 400, w: 80, h: 30 }], texts: ['E-mail'], textAt: [[260, 300, 60, 20]], complete: true });
+  const m = make({ list });
+  const seen = await m.s.runTool('ver_tela', {});
+  assert.match(seen.content.at(-1).text, /1 Edit "" \(sem nome; provável "E-mail", pelo texto ao lado\)/);
+  assert.strictEqual(m.s.els[0].label, 'E-mail');
+  assert.strictEqual((await m.s.find({ nome: 'E-mail' }, () => {})).type, 'Edit');
+  m.s.stop();
+});

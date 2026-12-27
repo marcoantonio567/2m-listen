@@ -88,3 +88,39 @@ test('setas, Home e End na lista de módulos; ela dá a volta', () => {
   assert.strictEqual(navKey('End', 1, 7), 6);
   for (const key of ['Enter', 'Tab', 'a', ' ']) assert.strictEqual(navKey(key, 2, 7), -1, key);
 });
+
+// ---------------------------------------------------------------- a legenda
+const { captionCfg, stepSize, timeLabel, CAPTION_SIZES, CAPTION_TIMES, CAPTION_PLACES, CAPTION_DEFAULTS, CAPTION_KEYS } = require('../assistant/settings');
+
+test('legenda: tamanho, tempo, lugar e contraste só com valores conhecidos', () => {
+  assert.deepStrictEqual(clean({ captionSize: 150, captionTime: 0, captionPlace: 'cima', captionContrast: true }), { captionSize: 150, captionTime: 0, captionPlace: 'cima', captionContrast: true });
+  assert.deepStrictEqual(clean({ captionSize: 90, captionTime: 10, captionPlace: 'meio', captionContrast: 'sim' }), {});
+  assert.deepStrictEqual(clean({ captionSize: '150', captionTime: '0' }), {}, 'número como texto não passa');
+  assert.ok(CAPTION_SIZES.includes(100) && CAPTION_TIMES.includes(1) && CAPTION_TIMES.includes(0) && CAPTION_PLACES.includes('auto'));
+});
+
+test('legenda: o assistente.json de antes, sem nada disso, fica com o padrão; o que não vale também', () => {
+  assert.deepStrictEqual(captionCfg({ engine: 'claude', textSize: 130 }), CAPTION_DEFAULTS);
+  assert.deepStrictEqual(captionCfg(null), CAPTION_DEFAULTS);
+  assert.deepStrictEqual(captionCfg({ captionSize: 175, captionTime: 7, captionPlace: 'baixo', captionContrast: 1 }), { ...CAPTION_DEFAULTS, captionSize: 175, captionPlace: 'baixo' });
+  assert.deepStrictEqual(Object.keys(CAPTION_DEFAULTS), CAPTION_KEYS);
+});
+
+test('legenda: as preferências dela ficam em Aparência e acessibilidade, com o tamanho do texto', () => {
+  const d = new Draft({ ...SAVED, ...CAPTION_DEFAULTS });
+  d.set('captionSize', 150); d.set('captionContrast', true); d.set('textSize', 115);
+  assert.strictEqual(d.count('aparencia'), 3);
+  d.set('captionSize', 100);
+  assert.strictEqual(d.count('aparencia'), 2, 'voltar ao salvo desfaz');
+  assert.strictEqual(moduleOf('cap-title'), 'aparencia');
+  assert.strictEqual(moduleOf('vsc-title'), 'acoes');
+});
+
+test('“aumente a legenda” e “diminua a legenda” andam um tamanho, sem passar das pontas', () => {
+  assert.strictEqual(stepSize(100, 1), 125);
+  assert.strictEqual(stepSize(125, -1), 100);
+  assert.strictEqual(stepSize(200, 1), 200);
+  assert.strictEqual(stepSize(100, -1), 100);
+  assert.strictEqual(stepSize(17, 1), 125, 'valor estranho: conta a partir de 100%');
+  assert.deepStrictEqual(CAPTION_TIMES.map(timeLabel), ['Normal', '1,5 vezes mais', '2 vezes mais', '3 vezes mais', 'Até eu dispensar']);
+});

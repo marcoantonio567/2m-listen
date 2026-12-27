@@ -3,6 +3,10 @@
 // Testado em test/settings.test.js.
 
 const TEXT_SIZES = [90, 100, 115, 130, 150]; // % do tamanho do texto da janela
+// A legenda (e a janelinha de dúvida) por cima dos programas: tamanho, tempo na tela, lugar e contraste (messages.js, place.js, messages-ui.js)
+const CAPTION_SIZES = [100, 125, 150, 175, 200];  // % do tamanho de sempre
+const CAPTION_TIMES = [1, 1.5, 2, 3, 0];          // quantas vezes o tempo de leitura; 0: fica até ser dispensada
+const CAPTION_PLACES = ['auto', 'baixo', 'cima']; // auto: onde tapa menos (place.js); baixo e cima: sempre ali
 const CLAUDE_MODELS = ['sonnet', 'opus', 'haiku', ''];
 const isBool = (v) => typeof v === 'boolean';
 const isText = (max) => (v) => typeof v === 'string' && v.length <= max && !/[\u0000-\u001f]/.test(v);
@@ -17,7 +21,13 @@ const FIELDS = {
   context: isBool,
   tabs: isBool,
   textSize: (v) => TEXT_SIZES.includes(v),
+  captionSize: (v) => CAPTION_SIZES.includes(v),
+  captionTime: (v) => CAPTION_TIMES.includes(v),
+  captionPlace: (v) => CAPTION_PLACES.includes(v),
+  captionContrast: isBool,
 };
+const CAPTION_KEYS = ['captionSize', 'captionTime', 'captionPlace', 'captionContrast'];
+const CAPTION_DEFAULTS = { captionSize: 100, captionTime: 1, captionPlace: 'auto', captionContrast: false };
 
 // Os módulos, na ordem da lista. keys: as preferências de cada um (para marcar onde há alteração não salva)
 const MODULES = [
@@ -25,12 +35,12 @@ const MODULES = [
   { id: 'ia', label: 'Inteligência Artificial', keys: ['engine', 'claudeModel', 'codexModel', 'codexEffort', 'fast'] },
   { id: 'voz', label: 'Voz e escuta', keys: ['sounds'] },
   { id: 'acoes', label: 'Ações e controle', keys: [] },
-  { id: 'aparencia', label: 'Aparência e acessibilidade', keys: ['textSize'] },
+  { id: 'aparencia', label: 'Aparência e acessibilidade', keys: ['textSize', ...CAPTION_KEYS] },
   { id: 'privacidade', label: 'Privacidade', keys: ['context', 'tabs'] },
   { id: 'geral', label: 'Geral', keys: [] },
 ];
 // os lugares para onde o app manda a página (“Comandos lembrados…” no menu do ícone, editar um comando por voz)
-const PLACES = { 'cmd-title': 'acoes', 'ctx-title': 'privacidade', 'mdl-title': 'ia' };
+const PLACES = { 'cmd-title': 'acoes', 'vsc-title': 'acoes', 'ctx-title': 'privacidade', 'mdl-title': 'ia', 'cap-title': 'aparencia' };
 const moduleOf = (at) => PLACES[at] || (MODULES.some(m => m.id === at) ? at : '');
 
 // só o que é conhecido e válido
@@ -69,6 +79,15 @@ class Draft {
   count(mod) { return (MODULES.find(m => m.id === mod)?.keys || []).filter(k => this.changed(k)).length; }
 }
 
+// o que o app usa da legenda, com o padrão no lugar do que faltar ou não valer (assistente.json de versões anteriores)
+const captionCfg = (c) => Object.fromEntries(CAPTION_KEYS.map(k => [k, c && FIELDS[k](c[k]) ? c[k] : CAPTION_DEFAULTS[k]]));
+// “aumente a legenda”, “diminua a legenda”: o tamanho vizinho da lista, parando nas pontas
+function stepSize(now, dir) {
+  const i = CAPTION_SIZES.indexOf(now), at = i < 0 ? CAPTION_SIZES.indexOf(100) : i;
+  return CAPTION_SIZES[Math.max(0, Math.min(CAPTION_SIZES.length - 1, at + Math.sign(dir)))];
+}
+const timeLabel = (t) => (t === 0 ? 'Até eu dispensar' : t === 1 ? 'Normal' : `${String(t).replace('.', ',')} vezes mais`);
+
 // teclas da lista de módulos (vertical na janela larga, horizontal na estreita): devolve o índice do módulo seguinte, ou -1
 function navKey(key, at, n) {
   if (key === 'ArrowDown' || key === 'ArrowRight') return (at + 1) % n;
@@ -78,4 +97,4 @@ function navKey(key, at, n) {
   return -1;
 }
 
-if (typeof module !== 'undefined') module.exports = { FIELDS, MODULES, TEXT_SIZES, CLAUDE_MODELS, clean, moduleOf, Draft, navKey };
+if (typeof module !== 'undefined') module.exports = { FIELDS, MODULES, TEXT_SIZES, CLAUDE_MODELS, CAPTION_SIZES, CAPTION_TIMES, CAPTION_PLACES, CAPTION_KEYS, CAPTION_DEFAULTS, captionCfg, stepSize, timeLabel, clean, moduleOf, Draft, navKey };

@@ -94,7 +94,7 @@ new ResizeObserver(() => $('tabs').setAttribute('aria-orientation', getComputedS
 
 const LOADERS = {
   ia: () => Promise.all([loadModels(), loadAgents()]),
-  acoes: () => Promise.all([loadCommands(), loadAbout()]),
+  acoes: () => Promise.all([loadShortcuts(), loadCommands(), loadAbout()]),
   privacidade: () => Promise.all([loadContext(), loadAbout()]),
   geral: () => loadAbout(),
 };
@@ -143,11 +143,23 @@ function radios(box, name, list, pick) {
   }));
   if (keep !== null) [...box.querySelectorAll('input')].find(i => i.value === keep)?.focus();
 }
-const checks = [['fast', 'fast'], ['sounds', 'sounds'], ['ctx', 'context'], ['ctx-tabs', 'tabs']];
+const checks = [['fast', 'fast'], ['sounds', 'sounds'], ['ctx', 'context'], ['ctx-tabs', 'tabs'], ['cap-contrast', 'captionContrast']];
+// as opções de uma preferência, com a marca de “não salvo” na escolhida
+const options = (key, list) => list.map(([value, label, text = '']) => ({ value: String(value), label, text, on: draft.value(key) === value, unsaved: draft.value(key) === value && draft.changed(key) }));
+const PLACE_LABELS = { auto: ['Automática', 'Onde tapa menos conteúdo, ao lado do elemento de que fala.'], baixo: ['Sempre embaixo', 'No centro, na parte de baixo da tela.'], cima: ['Sempre em cima', 'No centro, na parte de cima da tela.'] };
+const TIME_TEXTS = { 1: 'padrão', 0: 'some só no × ou com um pedido novo' };
+function renderCaption() {
+  radios($('cap-sizes'), 'legenda', options('captionSize', CAPTION_SIZES.map(n => [n, `${n}%`, n === 100 ? 'padrão' : ''])), v => change('captionSize', Number(v)));
+  radios($('cap-times'), 'tempo', options('captionTime', CAPTION_TIMES.map(t => [t, timeLabel(t), TIME_TEXTS[t] || ''])), v => change('captionTime', Number(v)));
+  radios($('cap-places'), 'posicao', options('captionPlace', CAPTION_PLACES.map(p => [p, ...PLACE_LABELS[p]])), v => change('captionPlace', v));
+  $('cap-preview').style.setProperty('--cap', String((draft.value('captionSize') || 100) / 100));
+  $('cap-preview').classList.toggle('contrast', !!draft.value('captionContrast'));
+}
 function renderDraft() {
   for (const [id, key] of checks) { $(id).checked = !!draft.value(key); $(id).closest('label').classList.toggle('unsaved', draft.changed(key)); }
   $('ctx-tabs').disabled = !draft.value('context') && !draft.value('tabs');
   radios($('sizes'), 'tamanho', TEXT_SIZES.map(n => ({ value: String(n), label: `${n}%`, text: n === 100 ? 'padrão' : '', on: draft.value('textSize') === n, unsaved: draft.value('textSize') === n && draft.changed('textSize') })), v => change('textSize', Number(v)));
+  renderCaption();
   radios($('claude-models'), 'claude', claudeModels.map(([id, label]) => ({ value: id, label, on: draft.value('claudeModel') === id, unsaved: draft.value('claudeModel') === id && draft.changed('claudeModel') })), v => change('claudeModel', v));
   renderAgents();
   applyScale();
@@ -303,6 +315,44 @@ function commandForm(c) {
   row.append(cancelEdit, saveEdit); li.append(row);
   return li;
 }
+// ------------------------------------------------------------ Ações e controle: atalhos de voz (shortcuts.js)
+// Agem na hora, como os comandos lembrados. O mesmo formulário cria e edita.
+let shortcutEdit = ''; // o id do atalho no formulário, ou '' para criar
+async function loadShortcuts() {
+  const v = await act('shortcuts');
+  if (!v) return;
+  const pick = $('vsc-action'), was = pick.value;
+  if (pick.options.length !== v.actions.length) pick.replaceChildren(...v.actions.map(a => { const o = el('option', a.label); o.value = a.id; o.title = a.text; return o; }));
+  if (was) pick.value = was;
+  if (!v.list.some(s => s.id === shortcutEdit)) setShortcutForm(null);
+  $('vsc-note').textContent = v.list.length ? `${v.list.length} de ${v.max}. Ficam só neste computador. Dá para perguntar por voz: “quais são os meus atalhos de voz?”.` : 'Nenhum ainda. Escolha uma frase e o que ela faz.';
+  $('vsc-all').hidden = !v.list.length;
+  $('vsc-add').disabled = !shortcutEdit && v.list.length >= v.max;
+  $('vsc-list').replaceChildren(...v.list.map((s) => {
+    const li = el('li', '', s.id === shortcutEdit ? 'editing' : ''), text = el('div', `“${s.frase}”`), side = el('div', '', 'side'), edit = el('button', 'Editar'), drop = el('button', 'Apagar');
+    text.append(el('small', s.label));
+    edit.setAttribute('aria-label', 'Editar o atalho: ' + s.frase); drop.setAttribute('aria-label', 'Apagar o atalho: ' + s.frase);
+    edit.onclick = () => { setShortcutForm(s); loadShortcuts(); $('vsc-phrase').focus(); };
+    drop.onclick = async () => { const r = await act('removeShortcut', s.id); tell(r); if (shortcutEdit === s.id) setShortcutForm(null); loadShortcuts(); };
+    side.append(edit, drop); li.append(text, side);
+    return li;
+  }));
+}
+function setShortcutForm(s) {
+  shortcutEdit = s ? s.id : '';
+  if (s) { $('vsc-phrase').value = s.frase; $('vsc-action').value = s.acao; }
+  $('vsc-add').textContent = s ? 'Salvar atalho' : 'Criar atalho';
+  $('vsc-cancel').hidden = !s;
+}
+async function submitShortcut() {
+  const frase = $('vsc-phrase').value, acao = $('vsc-action').value;
+  const r = shortcutEdit ? await act('editShortcut', shortcutEdit, frase, acao) : await act('addShortcut', frase, acao);
+  tell(r);
+  if (!r.ok) { $('vsc-phrase').setAttribute('aria-invalid', 'true'); $('vsc-phrase').focus(); return; }
+  $('vsc-phrase').removeAttribute('aria-invalid'); $('vsc-phrase').value = '';
+  setShortcutForm(null); loadShortcuts();
+}
+
 // apagar tudo pede um segundo clique em até 4 segundos
 function sure(b, again, fn) {
   const text = b.textContent;
@@ -332,6 +382,8 @@ window.assistant.onEvent((ev) => {
     if (ev.command) shown.then(() => loadCommands(ev.command));
   }
   else if (ev.type === 'commands') { if (current === 'acoes' && !editing) loadCommands(); }
+  else if (ev.type === 'shortcuts') { if (current === 'acoes') loadShortcuts(); }
+  else if (ev.type === 'settings') loadSettings(); // mudou por fora: “aumente a legenda”, por voz
   else if (ev.type === 'engine') { showEngine(ev.engine); loadSettings(); }
   else if (ev.type === 'models') { loadSettings(); loadModels(); }
   else if (ev.type === 'log') add(ev.kind, ev.text);
@@ -402,12 +454,20 @@ $('data-open').onclick = async () => tell(await act('openData'));
 sure($('runs-clear'), 'Clique de novo para limpar o registro', async () => tell(await act('clearRuns')));
 sure($('cmd-all'), 'Clique de novo para esquecer todos', async () => { editing = ''; tell(await act('forgetCommands')); loadCommands(''); });
 sure($('rec-clear'), 'Clique de novo para apagar as receitas', async () => { tell(await act('forgetRecipes')); loadAbout(); });
-sure($('quit'), 'Clique de novo para fechar o 2M Listen', () => act('quit'));
+sure($('vsc-all'), 'Clique de novo para apagar todos os atalhos', async () => { setShortcutForm(null); tell(await act('clearShortcuts')); loadShortcuts(); });
+$('vsc-add').onclick = () => submitShortcut();
+$('vsc-cancel').onclick = () => { $('vsc-phrase').value = ''; $('vsc-phrase').removeAttribute('aria-invalid'); setShortcutForm(null); loadShortcuts(); };
+$('vsc-action').addEventListener('pointerdown', () => act('focus'));
+$('vsc-phrase').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitShortcut(); } });
+// a legenda como ficaria, de verdade, na tela; nada é gravado
+$('cap-try').onclick = async () => tell(await act('captionSample', Object.fromEntries(CAPTION_KEYS.map(k => [k, draft.value(k)]))));
 for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go, { at: b.dataset.at });
 
-// Esc: editando um comando, cancela a edição; com a pergunta de sair na tela, volta a editar; senão, fecha.
+
+// Esc: editando um comando ou um atalho, cancela a edição; com a pergunta de sair na tela, volta a editar; senão, fecha.
 // Ctrl+S salva.
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && shortcutEdit && e.target.closest?.('.vsc-form')) { e.preventDefault(); $('vsc-cancel').click(); $('vsc-phrase').focus(); return; } // editando um atalho: cancela a edição
   if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest?.('.edit')) {
     e.preventDefault();
     if (!$('leaving').hidden) { showLeaving(false); $('save').focus(); } else closeWindow();

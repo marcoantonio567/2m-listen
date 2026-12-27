@@ -24,10 +24,14 @@ function live(s) {
   return s.state === 'pronta' && s.mic && s.micNote ? { text: s.micNote, stop } : null;
 }
 
+// pace(): quantas vezes o tempo de leitura (settings.js, CAPTION_TIMES); 0 = fica até ser dispensada. Vale para a mensagem que chega:
+// a que já está na tela não muda de tempo. A que pede resposta (ms 0) fica sempre até a resposta.
+const timed = (ms, pace = 1) => (!ms || !(pace > 0) ? Infinity : Math.round(ms * pace));
+
 class Messages {
-  constructor(onChange) { this.items = []; this.rid = 0; this.onChange = onChange; }
+  constructor(onChange, { pace = () => 1 } = {}) { this.items = []; this.rid = 0; this.onChange = onChange; this.pace = pace; }
   add(m) {
-    this.items = [...this.items, { ...m, id: ++this.rid, left: m.ms || Infinity }].slice(-MAX);
+    this.items = [...this.items, { ...m, id: ++this.rid, left: timed(m.ms, m.pace ?? this.pace()) }].slice(-MAX);
     this.onChange();
   }
   keep(fn) {
@@ -42,4 +46,4 @@ class Messages {
   tick(ms) { for (const m of this.items) m.left -= ms; this.keep(m => m.left > 0); }
 }
 
-module.exports = { Messages, fromEvent, live };
+module.exports = { Messages, fromEvent, live, timed };

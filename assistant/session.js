@@ -11,6 +11,8 @@ const offers = require('./offer');
 const quick = require('./quick');
 const context = require('./context');
 const strokes = require('./stroke');
+const a11y = require('./a11y');
+const heard = require('./heard');
 const self = require('./app-commands');
 const { reason } = require('./pt');
 const { Codex, ARGS: CODEX_ARGS } = require('./codex');
@@ -31,6 +33,15 @@ class Stop extends Error {}
 const UNANSWERED = 'Você já sugeriu o próximo passo e o usuário ainda não respondeu: nada mais pode ser feito agora. Encerre sem escrever mais nada.';
 const ASKED = 'Você já fez a única pergunta deste pedido. Não pergunte de novo, nem em texto. Siga com o sentido mais provável e diga no resultado o que escolheu. Se nenhum for mais provável, ou se errar tiver consequência (enviar, pagar, excluir), não faça: encerre dizendo em uma frase o que falta saber.';
 const PRODUCT = { claude: 'Claude Code', codex: 'Codex' };
+// Até onde um passo que falhou chegou no programa (now.reach): 0 nada foi mandado, 1 o auxiliar falhou no meio e não dá para saber, 2 chegou.
+// Só assim a IA sabe se tentar de novo é seguro ou se repetiria algo que já aconteceu.
+const REACH = [
+  'Nada deste passo chegou ao programa.',
+  'Não dá para saber se este passo chegou ao programa: confira a tela antes de repetir.',
+  'Este passo chegou a agir no programa antes de falhar: confira na tela o que ele fez antes de repetir.',
+];
+const RISK_REACHED = 'Era uma ação de risco: não a repita; diga ao usuário o que aconteceu e deixe que ele decida.';
+const AGAIN = 'Isto já foi feito uma vez neste pedido: permitir faz de novo.';
 
 const SYSTEM = `Você é o assistente de voz do computador Windows do usuário. Você vê a tela e controla mouse e teclado de qualquer programa.
 Fale sempre em português do Brasil, mesmo que a tela, os arquivos ou as ferramentas estejam em outro idioma; explique em português os erros que vierem em inglês.
@@ -154,15 +165,8 @@ function using(name, input = {}) {
   if (name === 'Write' || name === 'Edit') return `Alterando o arquivo ${input.file_path || ''}`.trim();
   return 'Consultando ' + name;
 }
-// controles em texto. São dados da tela: cada nome vai entre aspas e numa linha só
-function describe({ title, process, els, texts, more, complete }) {
-  const lines = els.map((e, i) => `${i + 1} ${e.type} ${JSON.stringify(e.name)}${e.password ? ' (senha)' : e.value ? ' = ' + JSON.stringify(e.value) : ''}${e.state ? ` (${e.state})` : ''}${e.focus ? ' (foco)' : ''}${e.off ? ' (desativado)' : ''}`);
-  if (more) lines.push(`(+${more} controles não listados)`);
-  if (els.length < POOR) lines.push(complete === false ? '(o programa demorou a responder: lista vazia; use a imagem)' : '(este programa quase não descreve seus controles; use a imagem)');
-  if (process === 'explorer' && title === 'Program Manager') lines.push('(são os ícones da área de trabalho; para abrir um programa, use o passo abrir)');
-  if (texts?.length) lines.push('Textos visíveis: ' + texts.map(t => JSON.stringify(t)).join(', '));
-  return `Janela em foco: ${JSON.stringify(title || '')} [${process || ''}]\nControles:\n${lines.join('\n')}`;
-}
+// controles em texto, com o rótulo provável dos que não têm nome (a11y.js)
+const describe = (l) => a11y.describe(l, POOR);
 
 // deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt(), attend(elemento) (opcional: onde vai agir), acted() (opcional: a tela vai mudar) },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
@@ -186,9 +190,10 @@ class Session {
     this.questioned = false; // a dúvida deste pedido já foi perguntada: uma vez só
     this.lastReply = '';     // última coisa dita ao usuário, para “mostre a resposta no bloco de notas”
     this.last = null;        // último pedido, para emendar a continuação dele
+    this.request = null;     // o pedido em andamento como o usuário disse ou escreveu: { text, voice }, para ele corrigir no cartão de uma ação de risco
     this.stopAt = 0;         // quando foi dito o “para” que já foi atendido
     const waits = { ...phrase.WAITS, ...deps.waits };
-    this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => (this.fast && !this.answering && quick.parse(text) ? waits.quick : phrase.waitFor(text, { answering: this.answering }, waits)) });
+    this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => (this.fast && !this.answering && quick.parse(text) ? waits.quick : this.shortcut(text) ? waits.done : phrase.waitFor(text, { answering: this.answering }, waits)) });
     this.controls = new Map();
     this.els = [];           // últimos controles mostrados ao modelo (os números de “alvo”)
     this.local = false;      // o app está trabalhando no pedido sem o Claude (lendo a tela ou repetindo uma receita)
@@ -368,9 +373,9 @@ class Session {
     if (e.ev !== 'final') return;
     // o fim do “pare” que já foi atendido, às vezes entendido como outra coisa
     if (e.at && Math.abs(e.at - this.stopAt) < 700 && e.text.trim().split(/\s+/).length < 3 && !gate.stopThen(e.text)) return;
-    const cmd = gate.voiceCommand(e.text);
-    if (cmd === 'encerrar') return this.stop();
-    if (cmd === 'parar') return this.halt(e);
+    const cmd = gate.voiceCommand(e.text), mine = this.shortcut(e.text); // mine: atalho de voz do usuário (shortcuts.js)
+    if (cmd === 'encerrar' || mine === 'encerrar') return this.stop();
+    if (cmd === 'parar' || mine === 'parar') return this.halt(e);
     // confiança baixa é comum no ditado em português: só descarta palavras soltas, que costumam ser ruído
     if (e.confidence === 'Low' && !this.speech.text && !this.answering && e.text.trim().split(/\s+/).length < 2) return this.isCue() ? undefined : this.log(`Não entendi bem: “${e.text}”. Repita, por favor.`, 'aviso', { repeat: true });
     const rest = this.speech.text ? null : gate.stopThen(e.text);
@@ -416,9 +421,9 @@ class Session {
     if (!this.fast || !end || this.state !== 'pronta' || this.answering || this.interrupting || this.choosing || phrase.judge(text) !== 'ok') return;
     const { commands, models, recipes } = this.d;
     if (commands?.match(text).length || commands?.command(text) || models?.command(text) || recipes?.find(text) || quick.parse(text) || this.forApp(text)) return;
-    this.draft = { text, events: [], trail: this.trail, last: this.last };
+    this.draft = { text, events: [], trail: this.trail, last: this.last, request: this.request };
     this.draft.ready = new Promise(resolve => { this.draft.release = resolve; });
-    this.say(text, Date.now() - end, { early: true });
+    this.say(text, Date.now() - end, { early: true, voice: true });
   }
   // a frase era aquela mesma: mostra o que estava guardado e libera as ações
   commit() {
@@ -446,6 +451,7 @@ class Session {
     if (this.draft?.text === text) return this.commit();
     this.discard();
     if (!['pronta', 'trabalhando'].includes(this.state)) return;
+    // “não, eu disse…” com uma ação de risco na tela: corrige o pedido (recusa a ação e recomeça). Nunca permite
     if (this.aboutApp(text) || this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, end ? Date.now() - end : null)) return this.fresh();
     if (this.maybeStop === text) { this.maybeStop = ''; this.fresh(); this.emit({ type: 'cancelled' }); return this.log(`Cancelado: “${text}”`); }
     const kind = this.d.commands?.match(text).length ? 'ok' : phrase.judge(text, { answering: this.answering }); // “relatório” sozinho pode ser o nome de um comando
@@ -464,7 +470,7 @@ class Session {
       this.notes = [...this.notes, 'O usuário completou o pedido anterior, que foi interrompido no meio: parte dele pode já ter sido feita.'].slice(-5);
       text = phrase.join(recent, text);
     }
-    this.say(text, end ? Date.now() - end : null);
+    this.say(text, end ? Date.now() - end : null, { voice: true });
   }
 
   // ------------------------------------------------------------ janelinha de dúvida
@@ -558,7 +564,8 @@ class Session {
   // memo: o comando lembrado que vale para este pedido, se já se sabe qual; save: lembrar dele quando terminar
   // accepted: o que o usuário disse para aceitar a sugestão; aí text é a própria sugestão, escrita pela IA
   // resolved: o usuário já escolheu uma opção da janelinha para este pedido; a IA não pergunta outra vez
-  async say(text, voiceMs = null, { memo, save = false, accepted = '', early = false, resolved = false } = {}) {
+  // voice: o pedido veio do reconhecimento de voz (o cartão de uma ação de risco mostra como ele foi ouvido, para corrigir)
+  async say(text, voiceMs = null, { memo, save = false, accepted = '', early = false, resolved = false, voice = voiceMs != null } = {}) {
     text = String(text || '').trim();
     if (!early) this.discard();
     if (!text || !['pronta', 'trabalhando'].includes(this.state)) return;
@@ -585,6 +592,7 @@ class Session {
     const drawn = this.d.drawn?.() || []; // antes do registro, que dá o desenho por usado
     this.maybeStop = '';
     this.last = { text, at: Date.now() };
+    this.request = accepted ? null : { text: said, voice: !!voice }; // a sugestão aceita foi escrita pela IA: não há o que corrigir no que foi ouvido
     if (this.state === 'trabalhando') this.interrupt(true); else if (this.tail === 'on') this.cut();
     this.touch();
     this.log(accepted || said, 'usuario');
@@ -615,7 +623,8 @@ class Session {
       if (turn !== this.turn || !this.run) return;
       if (r.ok) return this.replayed(text, recipe, own?.fim);
       if (recipe) this.d.recipes.drop(recipe);
-      this.log((recipe ? 'A tela não está como da outra vez.' : 'Não deu para fazer isto direto.') + ' Continuando com o ' + this.ai + '.', 'aviso');
+      // o usuário fica sabendo o que já aconteceu: a IA continua daí, sem refazer
+      this.log((recipe ? 'A tela não está como da outra vez.' : 'Não deu para fazer isto direto.') + (r.done.length ? ` Já fiz: ${r.done.join('; ')}.` : '') + ' Continuando com o ' + this.ai + '.', 'aviso');
       before = `[O app tentou repetir este pedido sozinho. Já fez: ${r.done.join('; ') || 'nada'}. Parou em: ${r.error} Continue daqui, sem refazer o que já foi feito.]\n`;
     }
     let seen = [], world = null;
@@ -677,13 +686,37 @@ class Session {
     return [...shot, { type: 'text', text: `O usuário desenhou à mão livre sobre a tela para mostrar do que está falando. Os traços não aparecem na captura; nela, eles ficam em:\n${text.join('\n')}` }, { type: 'text', text: describe(seen) }];
   }
 
+  // Atalho de voz que o usuário criou (shortcuts.js): o id da ação, ou ''. Um comando lembrado com a mesma frase, gravado depois, vale antes.
+  shortcut(text) {
+    const id = this.d.shortcuts?.match(text) || '';
+    return id && !this.d.commands?.match(text).length ? id : '';
+  }
+  // o que cada atalho faz. Só a interface do app: nada aqui age nos programas, e a tarefa em andamento segue (menos com parar e encerrar)
+  runShortcut(id, text) {
+    this.touch();
+    if (id === 'encerrar') { this.stop(); return true; }
+    if (id === 'parar') { this.halt({ text, at: Date.now() }); return true; }
+    if (this.ask?.kind === 'fala') this.closeAsk();
+    this.log(text, 'usuario');
+    const ev = { config: { type: 'config' }, fechar: { type: 'config', close: true }, conversa: { type: 'config', talk: true }, caneta: { type: 'sketch', on: true }, apagar: { type: 'sketch', on: false },
+      limpar: { type: 'captions', clear: true }, maior: { type: 'captions', step: 1 }, menor: { type: 'captions', step: -1 } }[id];
+    if (ev) this.emit(ev);
+    else if (!this.lastReply) this.tell('Ainda não há uma resposta para mostrar.');
+    else if (id === 'repetir') this.emit({ type: 'reply', text: this.lastReply, again: true });
+    else this.note('Resposta do assistente', this.lastReply).catch(e => this.log(e.message, 'erro'));
+    return true;
+  }
+
   // “Abra as configurações”, “mostre a resposta no bloco de notas” (app-commands.js): a interface é do app, e a tarefa em andamento segue.
   forApp(text) {
+    if (this.shortcut(text)) return 'atalho';
     const c = self.command(text, { open: !!this.d.panelOpen?.(), drawn: !!this.d.hasDrawn?.() });
     // sem dizer de quem são: vale antes o comando lembrado ou a receita com essa frase; e com algo esperando resposta, isto pode ser a resposta
     return c === 'which' && (this.d.commands?.match(text).length || this.d.recipes?.find(text) || (this.ask && this.ask.kind !== 'fala')) ? '' : c;
   }
   aboutApp(text) {
+    const mine = this.shortcut(text);
+    if (mine) return this.runShortcut(mine, text);
     const c = this.forApp(text);
     if (!c) return false;
     this.touch();
@@ -691,6 +724,7 @@ class Session {
     this.log(text, 'usuario');
     if (c === 'sketch' || c === 'erase') this.emit({ type: 'sketch', on: c === 'sketch' });
     else if (c === 'which') this.openAsk({ kind: 'fala', heard: text, ...self.WHICH }, ASK_MS);
+    else if (c === 'shortcuts') this.tell(this.d.shortcuts?.describe() || 'Não há atalhos de voz.');
     else if (c !== 'note') this.emit({ type: 'config', talk: c === 'talk', close: c === 'close' });
     else if (!this.lastReply) this.tell('Ainda não há uma resposta para mostrar.');
     else this.note('Resposta do assistente', this.lastReply).catch(e => this.log(e.message, 'erro'));
@@ -1101,14 +1135,18 @@ class Session {
     // o usuário está com um botão do mouse apertado (arrastando algo, ou clicando em Interromper), ou ainda não soltou o Ctrl+Alt com que permitiu a ação: espera ele soltar
     for (let i = 0; ; i++) {
       check();
-      r = await this.desk.call(op, { ...args, avoid: this.d.overlay.hwnd() });
+      try { r = await this.desk.call(op, { ...args, avoid: this.d.overlay.hwnd() }); } catch (e) { this.reached(1); throw e; } // falhou no meio: pode ter chegado
       if (!r.busy) break;
       if (i >= 100) throw new Error('O usuário está com um botão do mouse ou uma tecla (Ctrl, Alt, Shift ou Win) apertada. Espere um pouco e tente de novo.');
       await sleep(50);
     }
+    // ocupado, coberto ou outra janela: o helper.cs confere antes de mandar, e nada chegou ao programa
     if (r.overlay) throw new Error('Uma janela do assistente está no caminho ou com o foco. Clique antes na janela certa.');
     if (r.changed) throw new Error('A janela em foco mudou antes da ação. Veja a tela de novo.');
+    if (op !== 'move') this.reached(2); // só passar o mouse por cima não é agir
   }
+  // até onde o passo em curso chegou no programa (REACH): só sobe
+  reached(level) { if (this.now && level > this.now.reach) this.now.reach = level; }
 
   // Digita em blocos (o helper.cs manda cada bloco em lotes, sem pausa por caractere) e, entre um bloco e outro, espera o campo mostrar o que já foi:
   // mandar tudo de uma vez a um programa lento estoura a fila de entrada dele e perde letras (medido: 917 de 10 mil). Entre blocos dá para interromper.
@@ -1124,7 +1162,8 @@ class Session {
       let r;
       for (let tries = 0; ; tries++) {
         check();
-        r = await this.desk.call('text', { text: piece, hwnd: el.hwnd, avoid: this.d.overlay.hwnd() });
+        try { r = await this.desk.call('text', { text: piece, hwnd: el.hwnd, avoid: this.d.overlay.hwnd() }); } catch (e) { this.reached(1); throw e; }
+        if (r.typed || (!r.busy && !r.changed && !r.overlay)) this.reached(2);
         if (!r.busy || r.typed) break; // com parte já digitada, segue do ponto em que parou, sem repetir
         if (tries >= 100) throw new Error('O usuário está com uma tecla (Ctrl, Alt, Shift ou Win) apertada. Espere um pouco e tente de novo.');
         await sleep(50);
@@ -1181,8 +1220,9 @@ class Session {
   }
   async list(limit) {
     const l = await this.desk.call('list', { avoid: this.d.overlay.hwnd(), limit });
-    // process e title: o registro do que foi feito (commands.js) precisa deles
-    return { ...l, els: (l.els || []).map(e => ({ ...e, process: l.process, title: l.title })) };
+    // process e title: o registro do que foi feito (commands.js) precisa deles. Sem nome, vai junto o rótulo provável (a11y.js)
+    const r = a11y.enrich(l);
+    return { ...r, els: r.els.map(e => ({ ...e, process: l.process, title: l.title })) };
   }
 
   // Acha um controle pelo nome, esperando ele aparecer. q: { nome, tipo?, processo? }
@@ -1195,6 +1235,7 @@ class Session {
       const pool = q.processo && l.process !== q.processo ? [] : l.els.filter(e => !e.off && (!q.tipo || e.type === q.tipo));
       let hits = pool.filter(e => same(e.name) === want);
       if (!hits.length && !exact) hits = pool.filter(e => same(e.name).includes(want));
+      if (!hits.length && !exact) hits = pool.filter(e => !e.name && e.label && same(e.label) === want); // sem nome: o rótulo provável que a IA viu na lista
       const hit = only(hits);
       if (hit) return hit;
       if (hits.length) throw new Error(`Há ${hits.length} controles com o nome “${q.nome}”. Use o número da lista.`);
@@ -1205,16 +1246,38 @@ class Session {
 
   // Executa passos em sequência. done recebe a descrição de cada um que deu certo.
   // Dos passos do modelo, guarda em this.rec o necessário para repetir; os de uma receita já vêm com foco e alvo descritos.
+  // Se um passo falha, a mensagem diz até onde ele chegou no programa (REACH) e se era de risco; o que foi de risco fica marcado em done.
+  // Se o usuário interrompe, ele e a IA ficam sabendo o que foi feito e o que faltou (stopped).
   async steps(list, check, done) {
     for (const [i, p] of list.entries()) {
+      const now = this.now = { p, rest: list.slice(i + 1), reach: 0, risky: '', what: '' };
       const time = this.time;
       if (time) { time.row.passos++; time.stepStart(); }
       try { await this.step(p, i > 0, i < list.length - 1, check); } catch (e) {
-        if (!(e instanceof Stop)) e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message}`;
+        if (e instanceof Stop) { this.stopped(asked, { i, n: list.length }, done, now, list.slice(i + 1)); throw e; }
+        e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message} ${REACH[now.reach]}`;
         throw e;
-      } finally { time?.stepDone(); }
-      done.push([p.acao, p.nome || p.alvo?.nome || p.texto || p.teclas || ''].join(' ').trim());
+      } finally { this.now = null; time?.stepDone(); }
+      done.push(this.label(p, now.what));
     }
+  }
+  // um passo em poucas palavras; num clique pelo número, o nome do controle
+  label(p, what = '') {
+    const n = Number(p.alvo), named = what || p.alvo?.nome || (Number.isInteger(n) ? this.els[n - 1]?.name : typeof p.alvo === 'string' ? p.alvo : '') || '';
+    const text = p.texto && (p.texto.length > 60 ? p.texto.slice(0, 60) + '…' : p.texto);
+    return [p.acao, p.nome || p.alvo?.nome || text || p.teclas || named].join(' ').trim();
+  }
+  // Interrompido no meio de uma sequência: o usuário vê o que foi feito e o que não foi, e a IA recebe o mesmo no próximo pedido,
+  // para não repetir o que já aconteceu nem dar como feito o que ficou de fora. Um passo só, que nem começou, não tem o que contar.
+  stopped(asked, { i, n }, done, now, rest) {
+    if (!this.run || (!done.length && !now.reach && !rest.length)) return;
+    const at = this.label(now.p, now.what);
+    const doing = now.reach ? `${at} (${now.reach > 1 ? 'chegou ao programa e pode ter ficado pela metade' : 'pode ter chegado ao programa'})` : '';
+    const left = [...(now.reach ? [] : [at]), ...rest.map(p => this.label(p))];
+    const parts = [done.length && `já feito: ${done.join('; ')}`, doing && `em andamento: ${doing}`, left.length && `não feito: ${left.join('; ')}`].filter(Boolean);
+    this.log(`Parei no passo ${i + 1} de ${n}. ${parts.map(s => s[0].toUpperCase() + s.slice(1)).join('. ')}.`, 'aviso');
+    const what = asked ? `No pedido “${asked.length > 80 ? asked.slice(0, 80) + '…' : asked}”, interrompido pelo usuário` : 'No pedido interrompido pelo usuário';
+    this.notes = [...this.notes, `${what}, o app parou no passo ${i + 1} de ${n}: ${parts.join('; ')}. Não repita o que já foi feito, nem dê como feito o que ficou de fora, a não ser que o usuário peça.`].slice(-5);
   }
 
   async step(p, follows, more, check) {
@@ -1253,6 +1316,7 @@ class Session {
       el = Number.isInteger(n) && this.els[n - 1] ? this.els[n - 1] : await this.find({ nome: String(alvo) }, check);
       if (el.off) throw new Error(`“${el.name}” está desativado.`);
     }
+    if (this.now) this.now.what = el.name;
     const run = async (name, args, opt) => {
       try { return await this.desktop(name, args, check, { ...opt, el }); } catch (e) {
         if (!e.moved || !el.name) throw e;
@@ -1419,7 +1483,8 @@ class Session {
       this.log(`Abrindo ${target.label}`);
       const was = await desk.call('front', { avoid });
       await before();
-      await target.open();
+      try { await target.open(); } catch (e) { this.reached(1); throw e; }
+      this.reached(2); // daqui em diante, um erro não quer dizer que nada abriu: abrir de novo pode duplicar a janela
       // com passos a seguir, eles só podem agir na janela nova: espera mais por ela e, se não vier, para
       const t = performance.now(), now = await this.appeared(was, target.web, opt.more ? 8000 : opt.sure ? 3000 : 1800, check);
       this.time?.extra('espera_abrir', performance.now() - t); // até a janela aparecer na frente (ou desistir)

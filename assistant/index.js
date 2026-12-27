@@ -23,7 +23,8 @@ const { Updater, Installed } = require('./update');
 const { fetchModels } = require('./codex');
 const { exact } = require('./quick');
 const { PANEL, MIN, panelBounds, withDraft, applySettings, valid } = require('./panel');
-const { TEXT_SIZES } = require('./settings');
+const { TEXT_SIZES, captionCfg, stepSize, clean } = require('./settings');
+const { Shortcuts } = require('./shortcuts');
 const { execFile, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -44,6 +45,8 @@ function loadCfg() {
   cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, fast: true, sounds: true, context: true, textSize: 100, ...c };
   if (!Object.hasOwn(ENGINES, cfg.engine)) cfg.engine = 'claude';
   if (!TEXT_SIZES.includes(cfg.textSize)) cfg.textSize = 100;
+  Object.assign(cfg, captionCfg(cfg)); // a legenda: o que faltar (versões anteriores) ou não valer volta ao padrão
+  if (!Array.isArray(cfg.shortcuts)) cfg.shortcuts = []; // atalhos de voz; shortcuts.js confere cada um
   if (!valid(cfg.panel)) delete cfg.panel; // onde o painel estava da última vez
   delete cfg.codexModels; // lista antiga, sem os esforços: codexCatalog no lugar
   if (typeof cfg.tabs !== 'boolean') cfg.tabs = oldTabs();
@@ -180,7 +183,8 @@ function arrange() {
         if (shown(w)) others.push(w.getBounds());
         continue;
       }
-      const o = { target: msg && target, attention, mouse, map: view?.id === id ? view.map : null }, free = drawn.length ? choose(s, area, { ...o, others: [...others, ...drawn] }) : null;
+      const row = msg && caption().captionPlace !== 'auto' ? caption().captionPlace : ''; // a pessoa escolheu a legenda sempre embaixo ou em cima
+      const o = { target: msg && target, attention, mouse, map: view?.id === id ? view.map : null, row }, free = drawn.length ? choose(s, area, { ...o, others: [...others, ...drawn] }) : null;
       const best = free && free.rect.height >= s.height ? free : choose(s, area, { ...o, others });
       if (msg) moveMsg = false;
       if (msg && messages.items.length > 1 && (!best || best.rect.height < s.height)) return messages.dropOldest(); // a página mede de novo
@@ -279,14 +283,33 @@ function createOverlay() {
 let msgWin = null, msgSize = null, msgTimer = null, msgHover = false;
 let line = null, lineTimer = null, partial = '', request = ''; // a linha do que está sendo ouvido ou feito agora
 const TICK = 250;
-const messages = new Messages(syncMessages);
+const messages = new Messages(syncMessages, { pace: () => (cfg ? cfg.captionTime : 1) });
+// Como a legenda aparece (settings.js: tamanho, tempo, lugar e contraste). Enquanto o exemplo pedido nas configurações está na tela, vale o
+// rascunho dele, sem gravar nada; quando ele sai, volta o que está salvo.
+let sample = null; // { id da mensagem de exemplo, style }
+const caption = () => (sample && messages.items.some(m => m.id === sample.id) ? sample.style : captionCfg(cfg));
+const captionLook = () => { const c = caption(); return { size: c.captionSize, contrast: c.captionContrast }; };
 function syncMessages() {
+  if (sample && !messages.items.some(m => m.id === sample.id)) { sample = null; restyle(); }
   if (!messages.items.length) { clearInterval(msgTimer); msgTimer = null; msgHover = false; }
   else if (!msgTimer) msgTimer = setInterval(tickMessages, TICK);
   if (messages.items.length || line) { if (!msgWin) createMessages(); } else { msgSize = null; arrange(); }
   sendMessages();
 }
-const sendMessages = () => { if (msgWin) msgWin.webContents.send('assistant:event', { items: messages.items.map(({ id, kind, text, update, speech, offer }) => ({ id, kind, text, update, speech, offer })), line }); };
+const sendMessages = () => { if (msgWin) msgWin.webContents.send('assistant:event', { items: messages.items.map(({ id, kind, text, update, speech, offer }) => ({ id, kind, text, update, speech, offer })), line, style: captionLook() }); };
+// o tamanho ou o lugar da legenda mudou: ela e a janelinha medem de novo e a legenda escolhe outro lugar
+function restyle() { delete places.msg; moveMsg = true; sendMessages(); sendAsk(); arrange(); }
+function saveCaptions(c) {
+  Object.assign(cfg, captionCfg({ ...captionCfg(cfg), ...c }));
+  saveCfg(); restyle(); send({ type: 'settings' });
+}
+// “aumente a legenda”, “tire as mensagens da legenda” (atalhos de voz, shortcuts.js)
+function captionCommand(ev) {
+  if (ev.clear) return messages.clear();
+  const next = stepSize(cfg.captionSize, ev.step), same = next === cfg.captionSize;
+  if (!same) try { saveCaptions({ captionSize: next }); } catch (e) { return say({ kind: 'erro', text: 'Não consegui salvar o tamanho da legenda: ' + e.message, ms: 8000 }); }
+  say({ kind: 'aviso', text: same ? `A legenda já está no ${ev.step > 0 ? 'maior' : 'menor'} tamanho (${next}%).` : `Legenda em ${next}%.`, ms: 4000 });
+}
 function setLine() {
   const next = live({ ...status, partial, request });
   clearTimeout(lineTimer);
@@ -438,7 +461,7 @@ function restart(install) {
 
 // ---------------------------------------------------------------- janelinha de dúvida
 let askWin = null, ask = null, askSize = null;
-const sendAsk = () => { if (askWin) askWin.webContents.send('assistant:event', { ask }); };
+const sendAsk = () => { if (askWin) askWin.webContents.send('assistant:event', { ask, style: captionLook() }); }; // do tamanho e do contraste da legenda
 function showAsk(a) {
   ask = a;
   if (!a) { askSize = null; sendAsk(); hide(askWin); setFocusable(false, askWin); return arrange(); } // escondida antes de o pedido seguir: o foco volta para o programa em uso, que é o que o assistente vai ler
@@ -527,7 +550,7 @@ async function resolve(target) {
 }
 
 // ---------------------------------------------------------------- tarefas aprendidas e tempos
-let recipes = null, models = null, commands = null;
+let recipes = null, models = null, commands = null, shortcuts = null;
 function forgetRecipes() {
   recipes.clear();
   const ev = { type: 'log', kind: 'aviso', text: 'Receitas apagadas.' }; send(ev); announce(ev);
@@ -600,6 +623,7 @@ function startSession() {
     resolve,
     recipes,
     commands,
+    shortcuts,
     timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
       if (ev.type === 'status') {
@@ -612,6 +636,7 @@ function startSession() {
       if (ev.type === 'ask') showAsk(ev.ask);
       if (ev.type === 'sketch') { if (!ev.on) sketch.clear(); else if (!sketch.on) pen(); return; } // “quero desenhar na tela”, “apague o desenho”
       if (ev.type === 'config') return setOpen(!ev.close, { talk: ev.talk, command: ev.command }); // “abra as configurações”, “edite o comando…”
+      if (ev.type === 'captions') return captionCommand(ev); // atalho de voz: “aumente a legenda”
       send(ev);
       announce(ev);
       if (['status', 'partial', 'log', 'stopped'].includes(ev.type)) setLine();
@@ -654,6 +679,21 @@ const actions = {
   editCommand: (id, change) => commands.edit(id, change && typeof change === 'object' ? change : {}),
   forgetCommand: (id) => commands.forget(id),
   forgetCommands: () => commands.clear(),
+  // atalhos de voz (shortcuts.js): agem na hora, como os comandos lembrados
+  shortcuts: () => shortcuts.view(),
+  addShortcut: (frase, acao) => shortcuts.add(String(frase ?? ''), String(acao ?? '')),
+  editShortcut: (id, frase, acao) => shortcuts.edit(String(id ?? ''), String(frase ?? ''), String(acao ?? '')),
+  removeShortcut: (id) => shortcuts.remove(String(id ?? '')),
+  clearShortcuts: () => shortcuts.clear(),
+  // a legenda como ficaria com o rascunho, numa mensagem de exemplo na tela; nada é gravado
+  captionSample: (draft) => {
+    const style = captionCfg({ ...captionCfg(cfg), ...clean(draft) });
+    messages.keep(m => m.id !== sample?.id);
+    sample = { id: messages.rid + 1, style };
+    say({ kind: 'resposta', text: 'Exemplo de legenda: as respostas do assistente aparecem assim, por cima dos programas.', ms: 6000, pace: style.captionTime || 1 }); // “até dispensar” no exemplo: some no tempo normal
+    restyle();
+    return { ok: true, text: style.captionTime ? 'Exemplo na tela, com as escolhas ainda não salvas.' : 'Exemplo na tela, com as escolhas ainda não salvas. Ele some sozinho; as respostas de verdade vão ficar até você dispensar.' };
+  },
   sounds: (on) => { cfg.sounds = !!on; saveCfg(); if (on && session) session.cued(); }, // ao ligar, a janela toca uma amostra
   open: (v) => setOpen(!!v),
   focus: () => setFocusable(true),
@@ -675,11 +715,12 @@ const actions = {
 // o que está salvo, como a página edita
 const savedSettings = () => ({
   engine: cfg.engine, claudeModel: cfg.model ?? 'sonnet', codexModel: cfg.codexModel || '', codexEffort: cfg.codexEffort || '',
-  fast: !!cfg.fast, sounds: !!cfg.sounds, context: !!cfg.context, tabs: !!cfg.tabs, textSize: cfg.textSize,
+  fast: !!cfg.fast, sounds: !!cfg.sounds, context: !!cfg.context, tabs: !!cfg.tabs, textSize: cfg.textSize, ...captionCfg(cfg),
 });
 // cada preferência gravada pela função de sempre, a mesma do menu do ícone e da voz
 const settingOps = {
   textSize: (v) => { cfg.textSize = v; saveCfg(); },
+  captions: (c) => saveCaptions(c),
   sounds: (on) => actions.sounds(on),
   context: (on) => actions.setContext(on),
   tabs: (on) => actions.setTabs(on),
@@ -712,6 +753,7 @@ const buildMenu = () => Menu.buildFromTemplate([
   ...modelMenu(),
   { label: 'Modo rápido', type: 'checkbox', checked: !!cfg.fast, click: () => { const ev = { type: 'log', kind: 'acao', text: models.setFast(!cfg.fast).text }; send(ev); announce(ev); } },
   { label: `Comandos lembrados (${commands.size})…`, click: showAt('cmd-title') },
+  { label: `Atalhos de voz (${shortcuts.size})…`, click: showAt('vsc-title') },
   { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
   { type: 'separator' },
   { label: 'Fechar o 2M Listen', click: () => { if (session) session.stop(); app.quit(); } },
@@ -726,6 +768,11 @@ function init(d) {
   notes = new Notes(path.join(app.getPath('userData'), 'assistente-textos'));
   recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
   commands = new Commands(path.join(app.getPath('userData'), 'assistente-comandos.json'), { recipes, onChange: () => send({ type: 'commands' }) }); // %APPDATA% é de cada usuário do Windows
+  // atalhos de voz, em assistente.json. A frase não pode ser a de um comando lembrado nem uma sobre o modelo: a do atalho passaria na frente
+  shortcuts = new Shortcuts(cfg.shortcuts, {
+    save: (list) => { const was = cfg.shortcuts; cfg.shortcuts = list; try { saveCfg(); } catch (e) { cfg.shortcuts = was; throw e; } send({ type: 'shortcuts' }); },
+    taken: (text) => (commands.match(text).length || commands.command(text) ? 'um comando lembrado (ou uma frase sobre eles)' : models.command(text) ? 'uma frase sobre o modelo e o esforço da IA' : ''),
+  });
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;
     if (sketch.sender(e.sender)) return Object.hasOwn(sketch.actions, name) ? sketch.actions[name](...args) : null;

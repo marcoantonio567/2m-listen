@@ -20,7 +20,13 @@ function card(m) {
   else if (text.scrollHeight > text.clientHeight + 1) el.append(button('go', 'Ler no Bloco de Notas', 'Abrir o texto inteiro no Bloco de Notas', () => act('note', m.id))); // só quando não coube
 }
 
-window.assistant.onEvent(({ items, line }) => {
+// tamanho e contraste escolhidos em Aparência e acessibilidade (settings.js); a janela mede de novo logo abaixo
+function restyle(style = {}) {
+  document.documentElement.style.setProperty('--cap', String((Number(style.size) || 100) / 100));
+  document.body.classList.toggle('contrast', !!style.contrast);
+}
+window.assistant.onEvent(({ items, line, style }) => {
+  restyle(style);
   if (!list.children.length) at = null;
   for (const el of [...list.children]) if (!items.some(m => String(m.id) === el.dataset.id)) el.remove();
   for (const m of items) if (!list.querySelector(`[data-id="${m.id}"]`)) card(m);

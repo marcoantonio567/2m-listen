@@ -89,3 +89,35 @@ test('nenhum recurso apresentado sem existir: cada ação que a página chama ex
   const called = new Set([...js.matchAll(/act\('(\w+)'/g)].map(m => m[1]));
   assert.deepStrictEqual([...called].filter(a => !have.has(a)), []);
 });
+
+test('o cartão de confirmação oferece corrigir o pedido sem perder Recusar e Permitir', () => {
+  const card = html.slice(html.indexOf('<div id="approval"'), html.indexOf('<div id="main">'));
+  for (const id of ['ap-no', 'ap-always', 'ap-yes', 'ap-heard', 'ap-said', 'ap-fix', 'ap-fix-text', 'ap-fix-back', 'ap-fix-go']) assert.match(card, new RegExp(`id="${id}"`), id);
+  assert.match(card, /<div id="ap-heard" hidden>/, 'só aparece quando há o que corrigir');
+  assert.match(card, /<form id="ap-fixing" hidden>/, 'o campo abre só quando pedido');
+  // enquanto corrige, Ctrl+Alt+O e Enter não permitem, e Permitir fica desligado
+  assert.match(js, /ev\.type === 'allow'\) \{ if \(approval\?\.id === ev\.id && !fixing\(\)\)/);
+  assert.match(js, /editing: active && fixing\(\)/);
+  assert.match(js, /disabled = fixing\(\) \|\|/);
+  assert.match(js, /act\('correct', approval\.id, text, focused\)/);
+});
+
+test('legenda e atalhos de voz: os controles existem, com nome, e a legenda segue a escolha e o alto contraste do Windows', () => {
+  for (const id of ['cap-sizes', 'cap-times', 'cap-places', 'cap-contrast', 'cap-try', 'cap-preview', 'vsc-list', 'vsc-phrase', 'vsc-action', 'vsc-add', 'vsc-all']) assert.ok(ids.has(id), id);
+  for (const tag of tags('select')) assert.ok(attr(tag, 'aria-label') || new RegExp(`<label[^>]*for="${attr(tag, 'id')}"`).test(html), 'lista sem rótulo: ' + tag);
+  // o nome lido pelo leitor de tela contém o texto que se vê (WCAG 2.5.3)
+  for (const id of ['vsc-phrase', 'vsc-action']) {
+    const tag = [...tags('input'), ...tags('select')].find(t => attr(t, 'id') === id), seen = new RegExp(`<label[^>]*for="${id}"[^>]*>([^<]+)<`).exec(html)[1];
+    assert.ok(attr(tag, 'aria-label').startsWith(seen), id);
+  }
+  const view = html.slice(html.indexOf('id="view-aparencia"'), html.indexOf('</section>', html.indexOf('id="view-aparencia"')));
+  assert.match(view, /id="cap-title"/, 'a legenda fica em Aparência e acessibilidade');
+  for (const f of ['messages.css', 'ask.css']) {
+    const c = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.match(c, /var\(--cap\)/, f + ': o tamanho escolhido');
+    assert.match(c, /\.contrast /, f + ': o alto contraste do app');
+    assert.match(c, /@media \(forced-colors: active\)/, f + ': o do Windows');
+    assert.doesNotMatch(c.replace(/font: calc\([^)]*var\(--cap\)\)[^;]*;/, ''), /font(?:-size)?:[^;]*\b\d+(?:\.\d+)?px/, f + ': letra em px não cresce');
+  }
+  assert.match(fs.readFileSync(path.join(dir, 'messages.css'), 'utf8'), /prefers-reduced-motion/);
+});

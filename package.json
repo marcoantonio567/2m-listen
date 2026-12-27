@@ -7,6 +7,7 @@
     "postinstall": "node scripts/voz.js",
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
+    "teste-real": "node --test \"test/real/*.test.js\"",
     "tempos": "node scripts/tempos.js",
     "medir": "node scripts/medir.js",
     "cenarios": "node scripts/cenarios",

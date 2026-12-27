@@ -31,6 +31,15 @@ class Stop extends Error {}
 const UNANSWERED = 'Você já sugeriu o próximo passo e o usuário ainda não respondeu: nada mais pode ser feito agora. Encerre sem escrever mais nada.';
 const ASKED = 'Você já fez a única pergunta deste pedido. Não pergunte de novo, nem em texto. Siga com o sentido mais provável e diga no resultado o que escolheu. Se nenhum for mais provável, ou se errar tiver consequência (enviar, pagar, excluir), não faça: encerre dizendo em uma frase o que falta saber.';
 const PRODUCT = { claude: 'Claude Code', codex: 'Codex' };
+// Até onde um passo que falhou chegou no programa (now.reach): 0 nada foi mandado, 1 o auxiliar falhou no meio e não dá para saber, 2 chegou.
+// Só assim a IA sabe se tentar de novo é seguro ou se repetiria algo que já aconteceu.
+const REACH = [
+  'Nada deste passo chegou ao programa.',
+  'Não dá para saber se este passo chegou ao programa: confira a tela antes de repetir.',
+  'Este passo chegou a agir no programa antes de falhar: confira na tela o que ele fez antes de repetir.',
+];
+const RISK_REACHED = 'Era uma ação de risco: não a repita; diga ao usuário o que aconteceu e deixe que ele decida.';
+const AGAIN = 'Isto já foi feito uma vez neste pedido: permitir faz de novo.';
 
 const SYSTEM = `Você é o assistente de voz do computador Windows do usuário. Você vê a tela e controla mouse e teclado de qualquer programa.
 Fale sempre em português do Brasil, mesmo que a tela, os arquivos ou as ferramentas estejam em outro idioma; explique em português os erros que vierem em inglês.
@@ -630,7 +639,8 @@ class Session {
       if (turn !== this.turn || !this.run) return;
       if (r.ok) return this.replayed(text, recipe, own?.fim);
       if (recipe) this.d.recipes.drop(recipe);
-      this.log((recipe ? 'A tela não está como da outra vez.' : 'Não deu para fazer isto direto.') + ' Continuando com o ' + this.ai + '.', 'aviso');
+      // o usuário fica sabendo o que já aconteceu: a IA continua daí, sem refazer
+      this.log((recipe ? 'A tela não está como da outra vez.' : 'Não deu para fazer isto direto.') + (r.done.length ? ` Já fiz: ${r.done.join('; ')}.` : '') + ' Continuando com o ' + this.ai + '.', 'aviso');
       before = `[O app tentou repetir este pedido sozinho. Já fez: ${r.done.join('; ') || 'nada'}. Parou em: ${r.error} Continue daqui, sem refazer o que já foi feito.]\n`;
     }
     let seen = [], world = null;
@@ -1203,12 +1213,13 @@ class Session {
     const item = this.stepItem(rule, a, act);
     if (!item) return false;
     this.risked = true;
+    if (!item.key && this.now) this.now.risky = this.riskKey(item, act); // steps() registra quando ela chegar ao programa
     const mark = (i) => `${i.title}\n${i.detail}\n${i.note || ''}`;
     const risky = () => { if (!item.key) this.did(act, true); };
     // já respondido junto com um passo anterior desta sequência, e continua sendo a mesma ação na mesma janela
     if (this.ahead?.get(this.now?.p) === mark(item)) { risky(); return false; }
     const next = this.now ? this.upcoming(this.now.rest, el) : [];
-    const ok = await Promise.all([item, ...next.map(n => n.item)].map(i => this.approve(i, i.detail)));
+    const ok = await Promise.all([{ item, act }, ...next].map(n => { const shown = this.again(n.item, n.act); return this.approve(shown, shown.detail); }));
     check();
     if (ok.includes(false)) throw new Error('O usuário recusou esta ação. Não tente por outro caminho; pergunte o que ele prefere.');
     risky();
@@ -1228,10 +1239,22 @@ class Session {
       if (p.acao === 'abrir') break;
       const n = Number(p.alvo), name = p.alvo?.nome ?? (Number.isInteger(n) && this.els[n - 1] ? this.els[n - 1].name : p.alvo);
       const rule = p.acao === 'clicar' && (p.botao || 'esquerdo') === 'esquerdo' && name ? gate.forClick({ name: String(name), process: el.process, title: el.title }) : null;
-      const item = this.stepItem(rule, p, memory.ofStep(p.acao, p.acao === 'teclas' ? gate.normKeys(p.teclas) : String(name || ''), el));
-      if (item) list.push({ p, item });
+      const act = memory.ofStep(p.acao, p.acao === 'teclas' ? gate.normKeys(p.teclas) : String(name || ''), el);
+      const item = this.stepItem(rule, p, act);
+      if (item) list.push({ p, item, act });
     }
     return list;
+  }
+  // Ações de risco que já chegaram ao programa neste pedido. Pedir a mesma de novo não é bloqueado (pode ser o que ele quer),
+  // mas a confirmação avisa que é repetição: um “Enviar” refeito depois de um erro não passa sem o usuário perceber.
+  riskKey(item, act) { return act ? ['', act.acao, same(act.nome), act.onde, act.janela].join('|') : item.title; }
+  didRisk(key) {
+    if (this.risks?.turn !== this.turn) this.risks = { turn: this.turn, keys: new Set() };
+    this.risks.keys.add(key);
+  }
+  again(item, act) {
+    if (item.key || this.risks?.turn !== this.turn || !this.risks.keys.has(this.riskKey(item, act))) return item;
+    return { ...item, note: [item.note, AGAIN].filter(Boolean).join('\n') };
   }
 
   // O usuário levou o mouse até uma janela do assistente (deve estar indo clicar em Interromper): não rouba o mouse dele agora.
@@ -1252,14 +1275,18 @@ class Session {
     // o usuário está com um botão do mouse apertado (arrastando algo, ou clicando em Interromper), ou ainda não soltou o Ctrl+Alt com que permitiu a ação: espera ele soltar
     for (let i = 0; ; i++) {
       check();
-      r = await this.desk.call(op, { ...args, avoid: this.d.overlay.hwnd() });
+      try { r = await this.desk.call(op, { ...args, avoid: this.d.overlay.hwnd() }); } catch (e) { this.reached(1); throw e; } // falhou no meio: pode ter chegado
       if (!r.busy) break;
       if (i >= 100) throw new Error('O usuário está com um botão do mouse ou uma tecla (Ctrl, Alt, Shift ou Win) apertada. Espere um pouco e tente de novo.');
       await sleep(50);
     }
+    // ocupado, coberto ou outra janela: o helper.cs confere antes de mandar, e nada chegou ao programa
     if (r.overlay) throw new Error('Uma janela do assistente está no caminho ou com o foco. Clique antes na janela certa.');
     if (r.changed) throw new Error('A janela em foco mudou antes da ação. Veja a tela de novo.');
+    if (op !== 'move') this.reached(2); // só passar o mouse por cima não é agir
   }
+  // até onde o passo em curso chegou no programa (REACH): só sobe
+  reached(level) { if (this.now && level > this.now.reach) this.now.reach = level; }
 
   // Digita em blocos (o helper.cs manda cada bloco em lotes, sem pausa por caractere) e, entre um bloco e outro, espera o campo mostrar o que já foi:
   // mandar tudo de uma vez a um programa lento estoura a fila de entrada dele e perde letras (medido: 917 de 10 mil). Entre blocos dá para interromper.
@@ -1275,7 +1302,8 @@ class Session {
       let r;
       for (let tries = 0; ; tries++) {
         check();
-        r = await this.desk.call('text', { text: piece, hwnd: el.hwnd, avoid: this.d.overlay.hwnd() });
+        try { r = await this.desk.call('text', { text: piece, hwnd: el.hwnd, avoid: this.d.overlay.hwnd() }); } catch (e) { this.reached(1); throw e; }
+        if (r.typed || (!r.busy && !r.changed && !r.overlay)) this.reached(2);
         if (!r.busy || r.typed) break; // com parte já digitada, segue do ponto em que parou, sem repetir
         if (tries >= 100) throw new Error('O usuário está com uma tecla (Ctrl, Alt, Shift ou Win) apertada. Espere um pouco e tente de novo.');
         await sleep(50);
@@ -1356,18 +1384,43 @@ class Session {
 
   // Executa passos em sequência. done recebe a descrição de cada um que deu certo.
   // Dos passos do modelo, guarda em this.rec o necessário para repetir; os de uma receita já vêm com foco e alvo descritos.
+  // Se um passo falha, a mensagem diz até onde ele chegou no programa (REACH) e se era de risco; o que foi de risco fica marcado em done.
+  // Se o usuário interrompe, ele e a IA ficam sabendo o que foi feito e o que faltou (stopped).
   async steps(list, check, done) {
     this.ahead = null;
+    const asked = this.pending;
     for (const [i, p] of list.entries()) {
-      this.now = { p, rest: list.slice(i + 1) };
+      // reach: até onde chegou no programa; risky: a ação de risco deste passo (confirm); what: o nome do controle achado
+      const now = this.now = { p, rest: list.slice(i + 1), reach: 0, risky: '', what: '' };
       const time = this.time;
       if (time) { time.row.passos++; time.stepStart(); }
       try { await this.step(p, i > 0, i < list.length - 1, check); } catch (e) {
-        if (!(e instanceof Stop)) e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message}`;
+        if (now.risky && now.reach) this.didRisk(now.risky);
+        if (e instanceof Stop) { this.stopped(asked, { i, n: list.length }, done, now, list.slice(i + 1)); throw e; }
+        e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message} ${REACH[now.reach]}${now.risky && now.reach ? ' ' + RISK_REACHED : ''}`;
         throw e;
       } finally { this.now = null; time?.stepDone(); }
-      done.push([p.acao, p.nome || p.alvo?.nome || p.texto || p.teclas || ''].join(' ').trim());
+      if (now.risky) this.didRisk(now.risky);
+      done.push(this.label(p, now.what) + (now.risky ? ' (ação de risco, já feita: não repita)' : ''));
     }
+  }
+  // um passo em poucas palavras; num clique pelo número, o nome do controle
+  label(p, what = '') {
+    const n = Number(p.alvo), named = what || p.alvo?.nome || (Number.isInteger(n) ? this.els[n - 1]?.name : typeof p.alvo === 'string' ? p.alvo : '') || '';
+    const text = p.texto && (p.texto.length > 60 ? p.texto.slice(0, 60) + '…' : p.texto);
+    return [p.acao, p.nome || p.alvo?.nome || text || p.teclas || named].join(' ').trim();
+  }
+  // Interrompido no meio de uma sequência: o usuário vê o que foi feito e o que não foi, e a IA recebe o mesmo no próximo pedido,
+  // para não repetir o que já aconteceu nem dar como feito o que ficou de fora. Um passo só, que nem começou, não tem o que contar.
+  stopped(asked, { i, n }, done, now, rest) {
+    if (!this.run || (!done.length && !now.reach && !rest.length)) return;
+    const at = this.label(now.p, now.what);
+    const doing = now.reach ? `${at} (${now.reach > 1 ? 'chegou ao programa e pode ter ficado pela metade' : 'pode ter chegado ao programa'})` : '';
+    const left = [...(now.reach ? [] : [at]), ...rest.map(p => this.label(p))];
+    const parts = [done.length && `já feito: ${done.join('; ')}`, doing && `em andamento: ${doing}`, left.length && `não feito: ${left.join('; ')}`].filter(Boolean);
+    this.log(`Parei no passo ${i + 1} de ${n}. ${parts.map(s => s[0].toUpperCase() + s.slice(1)).join('. ')}.`, 'aviso');
+    const what = asked ? `No pedido “${asked.length > 80 ? asked.slice(0, 80) + '…' : asked}”, interrompido pelo usuário` : 'No pedido interrompido pelo usuário';
+    this.notes = [...this.notes, `${what}, o app parou no passo ${i + 1} de ${n}: ${parts.join('; ')}. Não repita o que já foi feito, nem dê como feito o que ficou de fora, a não ser que o usuário peça.`].slice(-5);
   }
 
   async step(p, follows, more, check) {
@@ -1405,6 +1458,7 @@ class Session {
       el = Number.isInteger(n) && this.els[n - 1] ? this.els[n - 1] : await this.find({ nome: String(alvo) }, check);
       if (el.off) throw new Error(`“${el.name}” está desativado.`);
     }
+    if (this.now) this.now.what = el.name;
     const run = async (name, args, opt) => {
       try { return await this.desktop(name, args, check, { ...opt, el }); } catch (e) {
         if (!e.moved || !el.name) throw e;
@@ -1591,7 +1645,8 @@ class Session {
       this.log(`Abrindo ${target.label}`);
       const was = await desk.call('front', { avoid });
       await before();
-      await target.open();
+      try { await target.open(); } catch (e) { this.reached(1); throw e; }
+      this.reached(2); // daqui em diante, um erro não quer dizer que nada abriu: abrir de novo pode duplicar a janela
       // com passos a seguir, eles só podem agir na janela nova: espera mais por ela e, se não vier, para
       const t = performance.now(), now = await this.appeared(was, target.web, opt.more ? 8000 : opt.sure ? 3000 : 1800, check);
       this.time?.extra('espera_abrir', performance.now() - t); // até a janela aparecer na frente (ou desistir)

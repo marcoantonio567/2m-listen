@@ -89,3 +89,21 @@ test('“para” com variações, e “para” seguido de outro pedido', () => {
   assert.strictEqual(g.stopThen('Para, não é esse arquivo'), 'não é esse arquivo'); assert.strictEqual(g.stopThen('Não, pare. Abra o outro.'), 'Abra o outro.');
   for (const t of ['Para o Arthur, escreva um e-mail', 'Parabéns, Ana', 'Abra o Gmail']) assert.strictEqual(g.stopThen(t), null, t);
 });
+
+test('botão sem nome (só um ícone) confirma pelo rótulo provável ou pela dica; os com nome seguem como antes', () => {
+  yes(g.forClick({ type: 'Button', name: '', label: 'enviar', process: 'msedge' }));
+  yes(g.forClick({ type: 'Button', name: '', help: 'Excluir conversa' }));
+  yes(g.forClick({ type: 'Button', name: '', help: 'Send send-button' })); // a sonda junta a dica e o identificador
+  assert.match(g.forClick({ type: 'Button', name: '', label: 'enviar' }).title, /Clicar em “enviar”/);
+  no(g.forClick({ type: 'Button', name: '', label: 'pesquisar' }));
+  no(g.forClick({ type: 'Button', name: '' }));
+  // o nome do programa vale mais que a dica: “Pesquisar” com uma dica sobre enviar não vira risco, e nada que confirmava deixa de confirmar
+  no(g.forClick({ type: 'Button', name: 'Pesquisar', help: 'Enviar a pesquisa' }));
+  yes(g.forClick({ type: 'Button', name: 'Enviar', help: 'Pesquisar', label: 'x' }));
+  // dica comprida é texto de ajuda, não rótulo
+  no(g.forClick({ type: 'Button', name: '', help: 'Clique aqui para ver mais detalhes sobre como enviar seus documentos para a análise' }));
+});
+test('Enter num campo sem nome cujo rótulo provável é de mensagem pede confirmação', () => {
+  yes(g.forKeys('enter', { process: 'msedge', type: 'Edit', name: '', label: 'Escreva uma mensagem' }));
+  no(g.forKeys('enter', { process: 'msedge', type: 'Edit', name: '', label: 'Cidade' }));
+});

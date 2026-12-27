@@ -21,6 +21,15 @@
     <div id="approval" role="alertdialog" aria-labelledby="ap-title" aria-describedby="ap-keys" tabindex="-1" hidden>
       <small id="ap-title"></small>
       <ul id="ap-list"></ul>
+      <div id="ap-heard" hidden>
+        <p id="ap-said"></p>
+        <button id="ap-fix" aria-describedby="ap-said">Corrigir o pedido</button>
+        <form id="ap-fixing" hidden>
+          <input id="ap-fix-text" type="text" autocomplete="off" spellcheck="true" aria-label="Pedido corrigido" aria-describedby="ap-fix-note">
+          <small id="ap-fix-note" aria-live="polite"></small>
+          <div class="row"><button type="button" id="ap-fix-back">Voltar</button><button type="submit" id="ap-fix-go" class="primary">Refazer com este texto</button></div>
+        </form>
+      </div>
       <p id="ap-later"></p>
       <div class="row"><button id="ap-no">Recusar</button><button id="ap-always" title="Libera o que está indicado em cada item; dá para revogar em Privacidade e permissões">Permitir sempre</button><button id="ap-yes" class="primary">Permitir uma vez</button></div>
       <small id="ap-keys"></small>

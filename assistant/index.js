@@ -659,6 +659,8 @@ const actions = {
   size: (w, h) => { if (card() && w > 0 && h > 0) { cardSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
   text: (t) => { setOpen(false); if (session) session.say(String(t).slice(0, 8000)); },
   approve: async (id, choice, focused) => { if (focused) await giveBack(); if (session) session.answer(id, choice); send({ type: 'permissions' }); },
+  // corrigiu, no cartão de uma ação de risco, o pedido que o reconhecimento de voz entendeu: a ação é recusada e o pedido recomeça
+  correct: async (id, text, focused) => { if (focused) await giveBack(); return !!session && session.correct(id, typeof text === 'string' ? text.slice(0, 8000) : ''); },
   focusApproval: () => focusApproval(),
   permissions: () => permissions.list,
   context: () => ({ on: cfg.context, tabs: permissions.has(TABS.key), sent: session?.shared || '' }),

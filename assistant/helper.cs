@@ -373,7 +373,11 @@ static class Desktop {
   static readonly AutomationProperty[] Wanted = {
     AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsPasswordProperty,
     AutomationElement.HasKeyboardFocusProperty, AutomationElement.IsEnabledProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty,
-    SelectionItemPattern.IsSelectedProperty };
+    SelectionItemPattern.IsSelectedProperty,
+    // o que o leitor de tela também diz: a dica, o identificador interno (pista do rótulo de um controle sem nome), “obrigatório”,
+    // “expandido/recolhido” e a situação de um item (“3 não lidas”). Quem monta o texto é o a11y.js
+    AutomationElement.HelpTextProperty, AutomationElement.AutomationIdProperty, AutomationElement.IsRequiredForFormProperty,
+    AutomationElement.ItemStatusProperty, ExpandCollapsePattern.ExpandCollapseStateProperty };
 
   static string Kind(ControlType t) { return t.ProgrammaticName.Replace("ControlType.", ""); }
   // uma linha só: um nome com quebras não pode se passar por outro item da lista
@@ -433,6 +437,17 @@ static class Desktop {
         object t = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
         if (t is ToggleState) d["state"] = (ToggleState)t == ToggleState.On ? "marcado" : (ToggleState)t == ToggleState.Off ? "desmarcado" : "parcial";
         else { object sel = e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true); if (sel is bool && (bool)sel) d["state"] = "selecionado"; }
+        object ec = e.GetCachedPropertyValue(ExpandCollapsePattern.ExpandCollapseStateProperty, true);
+        if (ec is ExpandCollapseState && (ExpandCollapseState)ec != ExpandCollapseState.LeafNode)
+          d["expand"] = (ExpandCollapseState)ec == ExpandCollapseState.Collapsed ? "recolhido" : "expandido";
+        object req = e.GetCachedPropertyValue(AutomationElement.IsRequiredForFormProperty, true);
+        if (req is bool && (bool)req) d["required"] = true;
+        var help = Clean(e.GetCachedPropertyValue(AutomationElement.HelpTextProperty, true) as string, 100);
+        if (help != "") d["help"] = help;
+        var aid = Clean(e.GetCachedPropertyValue(AutomationElement.AutomationIdProperty, true) as string, 60);
+        if (aid != "") d["aid"] = aid;
+        var status = Clean(e.GetCachedPropertyValue(AutomationElement.ItemStatusProperty, true) as string, 60);
+        if (status != "") d["status"] = status;
         list.Add(d);
       }
     }

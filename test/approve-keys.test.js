@@ -28,3 +28,7 @@ test('num botão, vale o botão em foco: Enter em Recusar não vira permissão; 
 test('outras teclas seguem normais, para rolar e copiar o texto', () => {
   for (const key of ['ArrowDown', 'Tab', 'a', ' ']) assert.strictEqual(press(key), null, key);
 });
+test('no campo de corrigir o pedido, Enter e Esc são do campo: nunca permitem nem recusam', () => {
+  for (const key of ['Enter', 'Escape', ' ']) assert.strictEqual(press(key, { editing: true }), null, key);
+  assert.strictEqual(press('Enter', { editing: false }), 'permitir'); // fora dele, como antes
+});

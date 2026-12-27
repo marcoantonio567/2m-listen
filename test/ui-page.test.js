@@ -1,0 +1,87 @@
+// A página da janela (index.html + ui.js), sem abrir o Electron: o que o script procura existe, cada módulo é um painel acessível
+// e todo controle tem nome para o leitor de tela. A janela de verdade é conferida por npm run telas.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { MODULES } = require('../assistant/settings');
+
+const dir = path.join(__dirname, '..', 'assistant');
+const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+const js = fs.readFileSync(path.join(dir, 'ui.js'), 'utf8');
+const css = fs.readFileSync(path.join(dir, 'ui.css'), 'utf8');
+const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
+const tags = (name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'g'))].map(m => m[0]);
+const attr = (tag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+
+test('os ids não se repetem', () => {
+  const all = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  assert.deepStrictEqual(all.filter((x, i) => all.indexOf(x) !== i), []);
+});
+
+test('tudo o que o script procura por id existe na página', () => {
+  const made = new Set(MODULES.flatMap(m => ['tab-' + m.id, 'view-' + m.id]).filter(x => x.startsWith('tab-'))); // as abas o script cria
+  const used = [...js.matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]).filter(x => !made.has(x));
+  const missing = [...new Set(used)].filter(x => !ids.has(x));
+  assert.deepStrictEqual(missing, []);
+});
+
+test('cada módulo tem o seu painel, ligado à aba, com um título', () => {
+  for (const m of MODULES) {
+    const tag = tags('section').find(t => attr(t, 'id') === 'view-' + m.id);
+    assert.ok(tag, 'painel de ' + m.id);
+    assert.strictEqual(attr(tag, 'role'), 'tabpanel', m.id);
+    assert.strictEqual(attr(tag, 'aria-labelledby'), 'tab-' + m.id, m.id);
+    const body = html.slice(html.indexOf(tag), html.indexOf('</section>', html.indexOf(tag)));
+    assert.match(body, /<h2\b/, 'título em ' + m.id);
+  }
+  assert.match(html, /role="tablist"/);
+});
+
+test('os controles essenciais ficam fora dos módulos, sempre à vista', () => {
+  const footer = html.slice(html.indexOf('<footer id="controls"'), html.indexOf('</footer>'));
+  for (const id of ['btn-start', 'btn-mic', 'text', 'btn-int', 'btn-stop']) assert.match(footer, new RegExp(`id="${id}"`), id);
+  const views = html.slice(html.indexOf('<div id="views">'), html.indexOf('<div id="savebar"'));
+  assert.doesNotMatch(views, /id="(btn-start|btn-int|btn-stop|approval)"/);
+  // a confirmação fica direto na janela: no cartão, só ela aparece
+  assert.ok(html.indexOf('id="approval"') < html.indexOf('id="main"'));
+});
+
+test('todo campo tem rótulo e todo botão tem nome', () => {
+  for (const tag of tags('input')) {
+    const id = attr(tag, 'id');
+    const labelled = attr(tag, 'aria-label') || (id && new RegExp(`<label[^>]*>\\s*<input[^>]*id="${id}"`).test(html));
+    assert.ok(labelled, 'sem rótulo: ' + tag);
+  }
+  for (const m of html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
+    const text = m[2].replace(/<[^>]+>/g, '').trim();
+    assert.ok(text || /aria-label="[^"]+"/.test(m[1]), 'botão sem nome: ' + m[0]);
+    if (/^[^\p{L}\p{N}]+$/u.test(text)) assert.match(m[1], /aria-label="[^"]+"/, 'botão só com símbolo precisa de aria-label: ' + m[0]);
+  }
+  for (const f of tags('fieldset')) {
+    const body = html.slice(html.indexOf(f), html.indexOf('</fieldset>', html.indexOf(f)));
+    assert.match(body, /<legend\b/, 'grupo sem legenda: ' + f);
+  }
+});
+
+test('o CSP continua sem script nem estilo de fora', () => {
+  assert.match(html, /default-src 'none'; script-src 'self'; style-src 'self'/);
+  assert.doesNotMatch(html, /<script>|\sstyle="|\son\w+="/, 'nada embutido que o CSP bloquearia');
+  for (const m of html.matchAll(/<script src="([^"]+)"/g)) assert.ok(fs.existsSync(path.join(dir, m[1])), m[1]);
+});
+
+test('texto em rem (o tamanho escolhido vale para tudo) e respeito ao alto contraste e às animações do Windows', () => {
+  assert.match(css, /html \{ font-size: calc\(13\.5px \* var\(--scale\)\); \}/);
+  assert.doesNotMatch(css.replace(/^html \{ font-size:[^}]*\}$/m, ''), /font(?:-size)?:[^;]*\b\d+(?:\.\d+)?px/, 'tamanho de letra em px não acompanha a escala');
+  assert.match(css, /@media \(forced-colors: active\)/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /@container \(max-width:/, 'janela estreita: os módulos vão para o alto');
+});
+
+test('nenhum recurso apresentado sem existir: cada ação que a página chama existe no app', () => {
+  const index = fs.readFileSync(path.join(dir, 'index.js'), 'utf8');
+  const block = index.slice(index.indexOf('const actions = {'), index.indexOf('\n};', index.indexOf('const actions = {')));
+  const have = new Set([...block.matchAll(/^ {2}(\w+):/gm)].map(m => m[1]));
+  const called = new Set([...js.matchAll(/act\('(\w+)'/g)].map(m => m[1]));
+  assert.deepStrictEqual([...called].filter(a => !have.has(a)), []);
+});

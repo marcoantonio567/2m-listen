@@ -26,15 +26,20 @@ O app instalado usa os mesmos atalhos, dados e configurações da pasta do proje
 Nada fica fixo na tela. O 2M Listen mora no **ícone perto do relógio** do Windows (se ele não aparecer, abra a setinha **^** e arraste-o para fora).
 Aperte **Ctrl+Alt+L**, espere o “Pode falar” e diga o que quer fazer no computador.
 - **Ctrl+Alt+L**: começa a ouvir; durante a sessão, desliga e liga o microfone.
-- **Ctrl+Alt+O**: abre e fecha as **configurações**. Se houver uma confirmação na tela, **permite** o que ela pede; se houver uma pergunta, leva o teclado até ela.
+- **Ctrl+Alt+O**: abre e fecha a **janela do 2M Listen** (conversa e configurações). Se houver uma confirmação na tela, **permite** o que ela pede; se houver uma pergunta, leva o teclado até ela.
 - **Ctrl+Alt+D**: liga e desliga a **caneta**, para desenhar à mão livre sobre a tela, com ou sem sessão.
 - **Ctrl+Alt+P**: encerra a sessão.
-- **Ícone**: um clique abre as configurações; o botão direito abre o menu. O ponto colorido indica o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta; cinza, sem microfone; sem ponto, parado. Pelo teclado: Win+B, setas e Enter.
+- **Ícone**: um clique abre a janela; o botão direito abre o menu. O ponto colorido indica o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta; cinza, sem microfone; sem ponto, parado. Pelo teclado: Win+B, setas e Enter.
 - **Por voz**, durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”. Só “abra as configurações” pergunta se são as do app, do Windows ou do programa em uso.
-- O painel das configurações traz também a conversa e um campo para escrever pedidos. Ele fecha com **Esc** ou ao clicar fora; aberto por voz, não tira o foco do programa em uso.
+- **A janela do 2M Listen** é ampla, retangular e redimensionável pelas bordas (arraste pela barra de cima; clique duplo nela maximiza). Lembra o tamanho e o lugar; se o monitor saiu, abre no meio do monitor em uso. Fica por cima dos outros programas só durante a sessão, para **Interromper** e **Encerrar** estarem sempre à mão; fora dela, é uma janela comum, na barra de tarefas e no Alt+Tab. Fecha no **✕**, com **Esc**, pelo atalho ou por voz (clicar fora não fecha mais); aberta por voz, não tira o foco do programa em uso.
+  - **Módulos**, na lista à esquerda (numa janela estreita, numa faixa no alto): **Conversa**; **Inteligência Artificial** (qual IA, os programas `claude` e `codex` encontrados no computador, modelo do Claude, modelo, esforço e perfil do Codex, modo rápido, diagnóstico e registro de execuções); **Voz e escuta** (reconhecimento local, toques, atalhos do Windows para a privacidade do microfone e da fala, frases para o próprio app); **Ações e controle** (atalhos, caneta, comandos lembrados, receitas guardadas); **Aparência e acessibilidade** (tamanho do texto, teclado); **Privacidade e permissões** (o que é enviado, contexto do computador, permissões liberadas, onde ficam os dados); **Geral** (versão, atualização, fechar o programa).
+  - **Salvar e Cancelar**: as preferências (IA, modelos e esforço, modo rápido, toques, contexto e abas, tamanho do texto) só valem depois de **Salvar** (ou **Ctrl+S**); **Cancelar alterações** volta ao que estava. Cada módulo com algo por salvar mostra quantas alterações tem. Fechar com alterações pendentes pergunta antes: salvar, descartar ou continuar editando. O que é ação (revogar, esquecer, apagar o registro, as receitas ou os comandos) vale na hora; o que apaga tudo pede um segundo clique. O **🔔** do alto liga e desliga os toques na hora.
+  - **Teclado**: Tab passa pelos controles; na lista de módulos, setas, Home e End trocam de módulo; as escolhas são rádios e caixas de seleção comuns. A janela segue o alto contraste e a opção de animações do Windows.
+  - **Tamanho do texto**: de 90% a 150%, com prévia antes de salvar. Vale na janela e no cartão de confirmação; a legenda e as perguntas continuam do tamanho de sempre.
+  - O app só mostra o que existe: o microfone é sempre o padrão do Windows, o idioma é fixo em português e não há tema claro nem opção de abrir com o Windows.
 
 O assistente vê a tela, usa mouse e teclado e também os conectores da sua conta do Claude ou do ChatGPT (Gmail, Drive etc.).
-- **Claude ou Codex**: escolha acima de **Iniciar sessão** ou no botão direito do ícone. A escolha fica guardada e vale na próxima sessão; cada um tem o seu modelo. Confirmações, receitas e permissões liberadas são as mesmas nos dois, menos as de conectores, que são de cada conta.
+- **Claude ou Codex**: escolha em **Inteligência Artificial → Agentes disponíveis** ou no botão direito do ícone. A escolha fica guardada e vale na próxima sessão; cada um tem o seu modelo. Confirmações, receitas e permissões liberadas são as mesmas nos dois, menos as de conectores, que são de cada conta.
   Onde este texto diz “Claude”, vale para a IA escolhida.
 - **Modelo e esforço do Codex**: nas configurações, no botão direito do ícone ou por voz. A lista de modelos e os esforços que cada um aceita vêm do próprio Codex, conforme a sua conta.
   - **Quando vale**: no próximo pedido, sem reiniciar a sessão. O que está em andamento termina como começou. (No Claude, o modelo vale na próxima sessão.)
@@ -54,7 +59,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 
   A mensagem some sozinha depois do tempo de leitura (com o mouse em cima, espera) ou no **×**. Perguntas ficam até você responder ou dispensar. A conversa completa fica no painel, em **Conversa**.
 - **Contexto do computador**: ao iniciar a sessão, o app lê quais programas e janelas estão abertos, e a IA recebe essa lista no primeiro pedido; nos seguintes, só o que mudou. Com ela, “volte para a planilha” ou “aquela página do clima” vão direto ao que já está aberto.
-  - **Janelas e programas**: vem ligado. Vai o nome do programa e o título da janela. Desligue em **Configurações → Contexto do computador**.
+  - **Janelas e programas**: vem ligado. Vai o nome do programa e o título da janela. Desligue em **Privacidade e permissões → Contexto do computador**.
   - **Abas dos navegadores** (Chrome, Edge, Firefox, Brave, Opera e Vivaldi): só com a sua autorização, nas configurações ou quando um pedido precisar delas (uma vez ou sempre). Sem ela, o app nem lê as abas, e a lista diz só que o navegador está aberto. Vão os títulos e o endereço da aba que está à frente em cada janela; o endereço das outras o navegador não informa. No Edge minimizado, num navegador ainda carregando e num site aberto como programa, as abas não aparecem, e a lista diz só que o navegador está aberto.
   - **O que fica de fora**: janelas anônimas, títulos e caminhos de páginas de banco, pagamento, login, senha e saúde (vai só o domínio), o conteúdo de cofres de senhas, e-mails e números compridos nos títulos, e, nos endereços, tudo o que vem depois de “?” ou “#”. O filtro reconhece palavras e formatos conhecidos, não tudo: um título com outro dado pessoal passa. Isso vale para a lista: a janela que está em uso continua sendo lida e capturada como sempre, mesmo que seja uma dessas.
   - **Conferir**: “O que foi enviado nesta sessão”, no mesmo lugar, mostra a última lista. Ela não é gravada em arquivo.
@@ -78,7 +83,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Permitir uma vez / Permitir tudo**: vale para o que está na lista, naquela tarefa.
   - **Permitir sempre**: não pergunta mais para aquele tipo de ação. O que fica liberado aparece em cada item: arquivos de uma pasta (sem as subpastas), consultas do PowerShell que só leem, um comando exato, uma ferramenta de um conector, um programa ou um botão num programa.
   - **Sempre perguntam**: excluir, pagar, comprar, enviar, publicar, instalar, aceitar termos, comandos que apagam ou rodam outros programas, arquivos executáveis e pastas do sistema. Na lista aparecem primeiro, como ação de risco.
-  - **Ver e revogar**: nas configurações, ou botão direito no ícone → **Permissões liberadas**.
+  - **Ver e revogar**: em **Privacidade e permissões**, ou botão direito no ícone → **Permissões liberadas**.
 - **Rapidez**: o assistente lê os botões e campos da janela em uso pela acessibilidade do Windows, faz vários passos por resposta e só usa imagem quando o programa não descreve os próprios controles.
 - **Modo rápido** (⚡): vem ligado. Liga e desliga nas configurações, no botão direito do ícone ou por voz: “desligue o modo rápido”.
   - **O simples ele faz sozinho**, sem consultar a IA: “abra a calculadora” (o nome tem de ser exatamente o do programa), “abra o Gmail”, “aumente o volume”, “próxima música”. Se não der certo, a IA assume.
@@ -116,7 +121,7 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Tenho uma pergunta** ou uma dúvida: desce e sobe; a pergunta está na tela.
   - **Preciso da sua confirmação**: duas batidas iguais e uma mais aguda.
   - **Não entendi**: duas notas iguais; repita. **Interrompido**: duas notas descendo. **Erro**: duas notas quase iguais, descendo. **Sessão encerrada**: três notas descendo.
-  O botão **🔔** do painel liga e desliga. Para mudar os sons, edite `SOUNDS` em `assistant/cues.js`.
+  O botão **🔔** da janela liga e desliga na hora; em **Voz e escuta**, com Salvar. Para mudar os sons, edite `SOUNDS` em `assistant/cues.js`.
 - **Limites**: janelas abertas como administrador e a tela do UAC não podem ser controladas. A confirmação se baseia no nome do botão e no aviso da própria IA: acompanhe tarefas delicadas.
 - Botão direito no ícone: começar a ouvir, interromper, ligar e desligar o microfone, escolher a IA, o modelo e o esforço, ver os comandos lembrados e as permissões liberadas, apagar as receitas ou fechar o 2M Listen.
 
@@ -157,5 +162,6 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - **Publicar uma versão**: faça o push na `main`. O GitHub (`.github/workflows/publicar.yml`) roda os testes, monta o instalador e publica em [2m-listen-downloads](https://github.com/marcoantonio567/2m-listen-downloads), que é público; o código continua privado. Mudanças só no README ou em `test/` não publicam.
   - **Número**: aumente com `npm version minor --no-git-tag-version` (ou `patch`). Sem isso, o robô soma 1 ao último número publicado, mas quem usa a pasta do projeto não é avisado.
   - **Segredo `DOWNLOADS_TOKEN`** (Settings → Secrets and variables → Actions): um token *fine-grained* só do `2m-listen-downloads`, com *Contents: Read and write*. Quando ele vencer, a publicação falha até ser trocado.
-- `assistant/messages.js`: o que aparece na legenda e por quanto tempo. `assistant/place.js`: onde ela, a pergunta e a confirmação aparecem. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações. `assistant/notes.js`: o Bloco de Notas.
+- `assistant/messages.js`: o que aparece na legenda e por quanto tempo. `assistant/place.js`: onde ela, a pergunta e a confirmação aparecem. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações.
+- A janela em módulos: `assistant/index.html`, `ui.js` e `ui.css`. `assistant/settings.js`: os módulos, o que cada preferência aceita e o rascunho de Salvar e Cancelar (usado pela página e pelo app). `assistant/panel.js`: onde a janela abre e como as preferências salvas chegam às funções de sempre. A janela é a mesma do cartão de confirmação, a única em que o `helper.cs` recusa cliques e teclas da IA: por isso as configurações não ficam numa janela à parte. `assistant/notes.js`: o Bloco de Notas.
 - `npm test` roda os testes. `npm run telas` abre as janelas de verdade, com a IA e o microfone simulados, e confere cada uma; `-- --so="iniciar|caneta"` roda só as etapas com uma dessas palavras (as que usam a sessão precisam de `iniciar`), e `--escala=1.5` imita um monitor em 150%.

@@ -241,7 +241,7 @@ step('confirmação: não toma o foco, a IA não alcança, o atalho permite na h
 });
 step('configurações por voz (sem tirar o foco) e pelo atalho; fecham por voz e pelo atalho', async () => {
   say('Abra as configurações do 2M Listen'); await until('painel', () => on(main())); assert.ok(!main().isFocused());
-  await until('conteúdo', async () => /Atalhos e voz/.test(await text(main()))); await photo('8-configuracoes', main());
+  await until('conteúdo', async () => /Inteligência Artificial/.test(await text(main())) && await js(main(), "!document.getElementById('view-ia').hidden")); await photo('8-configuracoes', main());
   say('Feche as configurações'); await until('fechar', () => !on(main()));
   globalShortcut.run('Control+Alt+O'); await until('atalho', () => on(main()) && main().isFocused()); await sleep(100);
   let ok = null; s.state = 'trabalhando'; s.approve({ title: 'Excluir o arquivo', once: 'y' }).then(v => { ok = v; }); // com o painel aberto, a confirmação vem nele
@@ -253,7 +253,7 @@ step('menu do ícone', async () => {
   let items = null; const popup = Menu.prototype.popup; Menu.prototype.popup = function (o) { items = this.items; o.callback(); };
   try { await js(main(), "assistant.do('menu')"); } finally { Menu.prototype.popup = popup; }
   const labels = items.map(i => i.label.split('\t')[0]); for (const l of ['Microfone', 'Encerrar sessão', 'Configurações', 'Conversa', 'Fechar o 2M Listen']) assert.ok(labels.includes(l), l + ' em ' + labels);
-  items.find(i => i.label === 'Conversa').click(); await until('conversa', async () => on(main()) && await js(main(), "!document.getElementById('log').hidden")); await photo('10-conversa', main());
+  items.find(i => i.label === 'Conversa').click(); await until('conversa', async () => on(main()) && await js(main(), "!document.getElementById('view-conversa').hidden")); await photo('10-conversa', main());
   key(main(), 'Escape'); await until('fechar', () => !on(main()));
 });
 step('microfone pelo atalho; encerrar avisa e limpa a tela', async () => {

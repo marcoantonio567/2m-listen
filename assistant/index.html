@@ -3,95 +3,222 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>2M Listen</title>
   <link rel="stylesheet" href="ui.css">
 </head>
 <body data-state="parada">
-  <section id="panel">
+  <section id="panel" aria-label="2M Listen">
     <header id="head">
-      <span class="dot"></span>
+      <span class="dot" aria-hidden="true"></span>
       <b id="status" role="status">Assistente parado</b>
-      <button id="btn-cfg"></button>
-      <button id="btn-sounds" title="Toques: avisam quando você pode falar, quando terminou e quando precisa de você" aria-label="Toques">🔔</button>
-      <button id="btn-min" title="Fechar (Esc). O assistente continua." aria-label="Fechar">✕</button>
+      <span class="grow"></span>
+      <button id="btn-sounds" title="Toques: avisam quando você pode falar, quando terminou e quando precisa de você. Liga e desliga na hora." aria-label="Toques">🔔</button>
+      <button id="btn-min" title="Fechar (Esc). O assistente continua perto do relógio." aria-label="Fechar a janela">✕</button>
     </header>
     <div id="update" role="status" hidden><span id="up-text"></span><button id="up-go" class="primary">Atualizar</button></div>
-    <div id="log" aria-live="polite">
-      <div class="intro">
-        <p>Fale o que você quer fazer em qualquer programa do computador.</p>
-        <p>Durante a sessão, o microfone fica ligado e capturas da sua tela são enviadas ao <span class="ai">Claude</span>. A sua fala vira texto aqui mesmo, no computador, sem enviar o áudio.</p>
-        <p>Os nomes dos programas e das janelas abertas também são enviados, para ele entender os pedidos. As abas do navegador, só se você autorizar. Veja e mude isso em <b>Configurações</b>.</p>
-        <p>Nada fica fixo na tela: as respostas aparecem numa legenda que some sozinha. O 2M Listen fica no <b>ícone perto do relógio</b>; se ele não aparecer, abra a setinha <b>^</b> e arraste-o para fora.</p>
-        <p><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> começa a ouvir. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>, um clique no ícone ou “abra as configurações do 2M Listen” traz as configurações.</p>
-        <p>O assistente avisa com toques: <b>subindo</b>, pode falar; <b>um toque curto</b>, recebi o pedido; <b>descendo</b>, parei.</p>
-        <p>A seta preta e verde-limão mostra onde o assistente vai clicar. Você pode mexer no mouse sem parar a tarefa; para interromper, diga “pare” ou clique em <b>Interromper</b>. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> encerra na hora.</p>
-      </div>
-    </div>
-    <section id="config" aria-label="Configurações" hidden>
-      <div id="cfg-body">
-        <h2>Atalhos e voz</h2>
-        <dl id="keys"></dl>
-        <p>Por voz, durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”, “mostre a resposta no bloco de notas”, “quero desenhar na tela”, “apague o desenho”.</p>
-        <h2 id="ctx-title">Contexto do computador</h2>
-        <label><input id="ctx" type="checkbox"> <b>Janelas e programas abertos</b></label>
-        <p>Vão para a IA junto com os pedidos, durante a sessão, para ela entender “volte para a planilha”. São só o nome do programa e o título da janela, sem e-mails nem números compridos; de cofres de senhas, só o nome.</p>
-        <label><input id="ctx-tabs" type="checkbox"> <b>Abas dos navegadores</b></label>
-        <p>Os títulos das abas e o endereço da que está à frente em cada janela (o das outras, o navegador não informa). Janelas anônimas, páginas de banco, saúde, login e senha, e o que vem depois de “?” no endereço ficam de fora desta lista; a janela em uso continua sendo lida como sempre. Sem esta autorização, o app nem olha as abas; se um pedido precisar delas, ele pergunta.</p>
-        <details id="ctx-sent"><summary>O que foi enviado nesta sessão</summary><pre id="ctx-text"></pre></details>
-        <h2>Desenhar na tela</h2>
-        <p>Com a caneta, você desenha à mão sobre qualquer programa, sem mudar nada nele. Desenhe e faça o pedido (“o que é isto que eu circulei?”): o assistente recebe onde está o desenho. Os traços somem sozinhos.</p>
-        <div class="row"><button id="pen">Desenhar na tela</button></div>
-        <h2>Velocidade</h2>
-        <label id="fast-row"><input id="fast" type="checkbox"> <b>Modo rápido</b></label>
-        <p>Faz sozinho o que é simples (abrir um programa, volume), começa a pensar enquanto confere se você terminou de falar e mostra o resultado assim que os passos dão certo. No Codex, usa o modelo próprio para controlar o computador, se você não escolheu outro. As confirmações não mudam.</p>
-        <h2>Modelo e esforço em uso</h2>
-        <dl id="mdl-diag"></dl>
-        <p id="mdl-diag-note"></p>
-        <h2>Escolher no Codex</h2>
-        <p id="mdl-when"></p>
-        <h3 id="mdl-p">Perfil</h3>
-        <div id="mdl-profiles" class="picks" role="group" aria-labelledby="mdl-p"></div>
-        <p>Os perfis só mudam o esforço; o modelo continua o que você escolheu. Descrições do próprio Codex e do guia de raciocínio da OpenAI.</p>
-        <h3 id="mdl-e">Esforço de raciocínio</h3>
-        <div id="mdl-efforts" class="picks" role="group" aria-labelledby="mdl-e"></div>
-        <p id="mdl-ultra"></p>
-        <h3 id="mdl-m">Modelo</h3>
-        <div id="mdl-models" class="picks" role="group" aria-labelledby="mdl-m"></div>
-        <p id="mdl-at"></p>
-        <div class="row"><button id="mdl-refresh">Atualizar lista</button><button id="mdl-reset">Restaurar padrão</button></div>
-        <details id="runs"><summary>Registro de execuções</summary>
-          <p>Fica só neste computador: horário, identificador aleatório, modelo, esforço, duração e resultado. Sem áudio, pedidos ou respostas. Os mais antigos saem sozinhos.</p>
-          <ul id="runs-list"></ul>
-          <div class="row"><button id="runs-clear">Limpar registro</button></div>
-        </details>
-        <h2 id="cmd-title">Comandos lembrados</h2>
-        <p id="cmd-note"></p>
-        <ul id="cmd-list" aria-labelledby="cmd-title"></ul>
-        <div class="row"><button id="cmd-all">Esquecer todos</button></div>
-        <h2 id="cfg-title">Permissões liberadas</h2>
-        <p id="cfg-note"></p>
-        <ul id="cfg-list" aria-labelledby="cfg-title"></ul>
-        <div class="row"><button id="cfg-all">Revogar todas</button></div>
-      </div>
-      <p id="mdl-msg" role="status"></p>
-    </section>
+
     <div id="approval" role="alertdialog" aria-labelledby="ap-title" aria-describedby="ap-keys" tabindex="-1" hidden>
       <small id="ap-title"></small>
       <ul id="ap-list"></ul>
       <p id="ap-later"></p>
-      <div class="row"><button id="ap-no">Recusar</button><button id="ap-always" title="Libera o que está indicado em cada item; dá para revogar nas configurações">Permitir sempre</button><button id="ap-yes" class="primary">Permitir uma vez</button></div>
+      <div class="row"><button id="ap-no">Recusar</button><button id="ap-always" title="Libera o que está indicado em cada item; dá para revogar em Privacidade e permissões">Permitir sempre</button><button id="ap-yes" class="primary">Permitir uma vez</button></div>
       <small id="ap-keys"></small>
     </div>
-    <div id="partial"></div>
-    <div id="vu" title="Nível do microfone"><i></i></div>
-    <footer>
-      <div id="engine" role="radiogroup" aria-label="Qual IA usar">
-        <button role="radio" data-engine="claude">Claude</button><button role="radio" data-engine="codex">Codex</button>
+
+    <div id="main">
+      <nav id="nav" aria-label="Módulos">
+        <div id="tabs" role="tablist" aria-label="Módulos do 2M Listen" aria-orientation="vertical"></div>
+      </nav>
+
+      <div id="views">
+        <!-- Conversa -->
+        <section id="view-conversa" class="view" role="tabpanel" aria-labelledby="tab-conversa" hidden>
+          <h2 class="sr">Conversa</h2>
+          <div id="log" aria-live="polite" tabindex="0" aria-label="Conversa com o assistente">
+            <div class="intro">
+              <p>Fale o que você quer fazer em qualquer programa do computador.</p>
+              <p>Durante a sessão, o microfone fica ligado e capturas da sua tela são enviadas ao <span class="ai">Claude</span>. A sua fala vira texto aqui mesmo, no computador, sem enviar o áudio.</p>
+              <p>Os nomes dos programas e das janelas abertas também são enviados, para ele entender os pedidos. As abas do navegador, só se você autorizar. Veja e mude isso em <b>Privacidade e permissões</b>.</p>
+              <p>Nada fica fixo na tela: as respostas aparecem numa legenda que some sozinha. O 2M Listen fica no <b>ícone perto do relógio</b>; se ele não aparecer, abra a setinha <b>^</b> e arraste-o para fora.</p>
+              <p><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> começa a ouvir. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>, um clique no ícone ou “abra as configurações do 2M Listen” traz esta janela.</p>
+              <p>O assistente avisa com toques: <b>subindo</b>, pode falar; <b>um toque curto</b>, recebi o pedido; <b>descendo</b>, parei.</p>
+              <p>A seta preta e verde-limão mostra onde o assistente vai clicar. Você pode mexer no mouse sem parar a tarefa; para interromper, diga “pare” ou clique em <b>Interromper</b>. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> encerra na hora.</p>
+            </div>
+          </div>
+          <div id="partial"></div>
+          <div id="vu" title="Nível do microfone"><i></i></div>
+        </section>
+
+        <!-- Inteligência Artificial -->
+        <section id="view-ia" class="view" role="tabpanel" aria-labelledby="tab-ia" hidden>
+          <h2 id="mdl-title">Inteligência Artificial</h2>
+          <p class="lead">Qual IA controla o computador, com que modelo e esforço, e o que a sessão confirmou. As escolhas valem depois de <b>Salvar</b>.</p>
+
+          <h3 id="agents-title">Agentes disponíveis</h3>
+          <p>O 2M Listen usa o programa de linha de comando de cada IA, instalado e com a conta conectada neste computador. A conta é conferida ao iniciar a sessão.</p>
+          <fieldset class="picks" id="agents" aria-describedby="agents-note"><legend>IA usada nas sessões</legend></fieldset>
+          <p id="agents-note" class="note">A troca vale a partir da próxima sessão.</p>
+          <div class="row start"><button id="agents-again">Procurar de novo</button></div>
+
+          <h3 id="claude-title">Modelo do Claude</h3>
+          <fieldset class="picks" id="claude-models" aria-describedby="claude-note"><legend class="sr">Modelo do Claude</legend></fieldset>
+          <p id="claude-note" class="note">Vale na próxima sessão com o Claude. O esforço de raciocínio do Claude não é definido pelo app.</p>
+
+          <h3 id="codex-title">Modelo e esforço do Codex</h3>
+          <p id="mdl-when"></p>
+          <fieldset class="picks" id="mdl-profiles"><legend>Perfil</legend></fieldset>
+          <p class="note">Os perfis só mudam o esforço; o modelo continua o que você escolheu. Descrições do próprio Codex e do guia de raciocínio da OpenAI.</p>
+          <fieldset class="picks" id="mdl-efforts"><legend>Esforço de raciocínio</legend></fieldset>
+          <p id="mdl-ultra" class="note"></p>
+          <fieldset class="picks" id="mdl-models"><legend>Modelo</legend></fieldset>
+          <p id="mdl-at" class="note"></p>
+          <div class="row start"><button id="mdl-refresh">Atualizar lista</button><button id="mdl-reset">Restaurar padrão</button></div>
+
+          <h3 id="fast-title">Velocidade</h3>
+          <label class="check"><input id="fast" type="checkbox" aria-describedby="fast-note"> <b>Modo rápido</b></label>
+          <p id="fast-note" class="note">Faz sozinho o que é simples (abrir um programa, volume), começa a pensar enquanto confere se você terminou de falar e mostra o resultado assim que os passos dão certo. No Codex, usa o modelo próprio para controlar o computador, se você não escolheu outro. As confirmações não mudam.</p>
+
+          <h3 id="diag-title">Modelo e esforço em uso</h3>
+          <dl id="mdl-diag"></dl>
+          <p id="mdl-diag-note" class="note"></p>
+          <details id="runs"><summary>Registro de execuções</summary>
+            <p class="note">Fica só neste computador: horário, identificador aleatório, modelo, esforço, duração e resultado. Sem áudio, pedidos ou respostas. Os mais antigos saem sozinhos.</p>
+            <ul id="runs-list" class="items"></ul>
+            <div class="row start"><button id="runs-clear" class="danger">Limpar registro</button></div>
+          </details>
+        </section>
+
+        <!-- Voz e escuta -->
+        <section id="view-voz" class="view" role="tabpanel" aria-labelledby="tab-voz" hidden>
+          <h2>Voz e escuta</h2>
+          <p class="lead">Como o 2M Listen ouve você e como ele avisa.</p>
+
+          <h3>Microfone e reconhecimento de fala</h3>
+          <p>A fala vira texto neste computador, sem internet e sem enviar o áudio (o modelo de voz é baixado no primeiro uso). O idioma é o português. O app usa o microfone padrão do Windows; para trocar de microfone, mude o padrão nas configurações de som do Windows.</p>
+          <p><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> começa a ouvir; durante a sessão, liga e desliga o microfone. Diga “pare” para interromper a tarefa em andamento.</p>
+          <div class="row start"><button id="win-mic">Privacidade do microfone no Windows</button><button id="win-speech">Privacidade de fala no Windows</button></div>
+
+          <h3>Toques</h3>
+          <label class="check"><input id="sounds" type="checkbox" aria-describedby="sounds-note"> <b>Tocar avisos sonoros</b></label>
+          <p id="sounds-note" class="note"><b>Subindo</b>: pode falar. <b>Um toque curto</b>: recebi o pedido. <b>Descendo</b>: parei. O botão 🔔 no alto da janela liga e desliga na hora.</p>
+          <div class="row start"><button id="sounds-try">Ouvir o toque de “pode falar”</button></div>
+
+          <h3>Frases para o próprio app</h3>
+          <p>Durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”, “mostre a resposta no bloco de notas”, “quero desenhar na tela”, “apague o desenho”, “qual modelo estou usando?”, “desligue o modo rápido”, “quais comandos você lembra?”.</p>
+        </section>
+
+        <!-- Ações e controle -->
+        <section id="view-acoes" class="view" role="tabpanel" aria-labelledby="tab-acoes" hidden>
+          <h2>Ações e controle</h2>
+          <p class="lead">Atalhos, a caneta e o que o assistente aprendeu a repetir. Os botões desta seção agem na hora.</p>
+
+          <h3>Atalhos de teclado</h3>
+          <dl id="keys"></dl>
+
+          <h3>Desenhar na tela</h3>
+          <p>Com a caneta, você desenha à mão sobre qualquer programa, sem mudar nada nele. Desenhe e faça o pedido (“o que é isto que eu circulei?”): o assistente recebe onde está o desenho. Os traços somem sozinhos.</p>
+          <div class="row start"><button id="pen">Desenhar na tela</button></div>
+
+          <h3 id="cmd-title">Comandos lembrados</h3>
+          <p id="cmd-note"></p>
+          <ul id="cmd-list" class="items" aria-labelledby="cmd-title"></ul>
+          <div class="row start"><button id="cmd-all" class="danger">Esquecer todos</button></div>
+
+          <h3 id="rec-title">Receitas guardadas</h3>
+          <p id="rec-note"></p>
+          <div class="row start"><button id="rec-clear" class="danger">Apagar receitas</button></div>
+
+          <h3>Confirmações</h3>
+          <p>Excluir, pagar, comprar, enviar e outras ações de risco sempre pedem confirmação, mesmo com o modo rápido, um comando lembrado ou uma receita. O que você liberou com “Permitir sempre” está em <button class="link" data-go="privacidade" data-at="cfg-title">Privacidade e permissões</button>.</p>
+        </section>
+
+        <!-- Aparência e acessibilidade -->
+        <section id="view-aparencia" class="view" role="tabpanel" aria-labelledby="tab-aparencia" hidden>
+          <h2>Aparência e acessibilidade</h2>
+          <p class="lead">Tamanho do texto e como usar a janela pelo teclado.</p>
+
+          <h3>Tamanho do texto</h3>
+          <fieldset class="picks row-picks" id="sizes" aria-describedby="sizes-note"><legend class="sr">Tamanho do texto</legend></fieldset>
+          <p id="sizes-note" class="note">Vale nesta janela e no cartão de confirmação; dá para ver antes de salvar. A legenda e as perguntas continuam do tamanho de sempre.</p>
+
+          <h3>Pelo teclado</h3>
+          <dl>
+            <dt>Tab e Shift+Tab</dt><dd>passam pelos controles</dd>
+            <dt>Setas, Home e End</dt><dd>na lista de módulos, trocam de módulo</dd>
+            <dt>Ctrl+S</dt><dd>salva as alterações</dd>
+            <dt>Esc</dt><dd>fecha a janela (se houver alterações, pergunta antes); na confirmação, recusa</dd>
+            <dt>Ctrl+Alt+O</dt><dd>abre e fecha esta janela, de qualquer programa</dd>
+          </dl>
+
+          <h3>Do Windows</h3>
+          <p>A janela segue o <b>alto contraste</b> e a opção de <b>mostrar animações</b> do Windows. A seta do assistente acompanha o <b>tamanho do ponteiro</b> das configurações do Windows. A janela pode ser redimensionada pelas bordas e lembra o tamanho e o lugar.</p>
+        </section>
+
+        <!-- Privacidade e permissões -->
+        <section id="view-privacidade" class="view" role="tabpanel" aria-labelledby="tab-privacidade" hidden>
+          <h2>Privacidade e permissões</h2>
+          <p class="lead">O que vai para a IA e o que o assistente faz sem perguntar.</p>
+
+          <h3>O que é enviado</h3>
+          <p>Durante a sessão vão para a IA escolhida os seus pedidos, as capturas da tela e o que está visível na janela em uso (menos campos de senha). O áudio fica neste computador. Esta janela, a legenda e as perguntas não aparecem nas capturas.</p>
+
+          <h3 id="ctx-title">Contexto do computador</h3>
+          <label class="check"><input id="ctx" type="checkbox" aria-describedby="ctx-note"> <b>Janelas e programas abertos</b></label>
+          <p id="ctx-note" class="note">Vão para a IA junto com os pedidos, durante a sessão, para ela entender “volte para a planilha”. São só o nome do programa e o título da janela, sem e-mails nem números compridos; de cofres de senhas, só o nome.</p>
+          <label class="check"><input id="ctx-tabs" type="checkbox" aria-describedby="tabs-note"> <b>Abas dos navegadores</b></label>
+          <p id="tabs-note" class="note">Os títulos das abas e o endereço da que está à frente em cada janela (o das outras, o navegador não informa). Janelas anônimas, páginas de banco, saúde, login e senha, e o que vem depois de “?” no endereço ficam de fora desta lista; a janela em uso continua sendo lida como sempre. Sem esta autorização, o app nem olha as abas; se um pedido precisar delas, ele pergunta. Só vale com “Janelas e programas abertos” ligado.</p>
+          <details id="ctx-sent"><summary>O que foi enviado nesta sessão</summary><pre id="ctx-text"></pre></details>
+
+          <h3 id="cfg-title">Permissões liberadas</h3>
+          <p id="cfg-note"></p>
+          <ul id="cfg-list" class="items" aria-labelledby="cfg-title"></ul>
+          <div class="row start"><button id="cfg-all" class="danger">Revogar todas</button></div>
+
+          <h3>Dados guardados neste computador</h3>
+          <p>Ficam na pasta do app, no seu usuário do Windows: as configurações, as permissões liberadas, os comandos lembrados e as receitas, o registro de execuções, os tempos de cada etapa (só durações), os textos levados ao Bloco de Notas e o modelo de voz.</p>
+          <p id="data-path" class="note mono"></p>
+          <div class="row start"><button id="data-open">Abrir a pasta de dados</button><button id="win-mic-2">Privacidade do microfone no Windows</button></div>
+        </section>
+
+        <!-- Geral -->
+        <section id="view-geral" class="view" role="tabpanel" aria-labelledby="tab-geral" hidden>
+          <h2>Geral</h2>
+          <p class="lead">Versão, atualização e onde o 2M Listen fica.</p>
+
+          <h3>Versão e atualização</h3>
+          <dl id="about"></dl>
+          <p id="about-update" class="note"></p>
+          <div class="row start"><button id="about-go" class="primary" hidden>Atualizar agora</button></div>
+
+          <h3>Onde ele fica</h3>
+          <p>O 2M Listen fica no <b>ícone perto do relógio</b>. Um clique traz esta janela; o botão direito abre o menu, com os mesmos controles. O ponto colorido no ícone mostra o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta; cinza, sem microfone; sem ponto, parado.</p>
+          <p>Fechar esta janela não desliga o assistente. Ela fica por cima dos outros programas só durante a sessão, para Interromper e Encerrar estarem sempre à mão.</p>
+
+          <h3>Fechar o programa</h3>
+          <p>Encerra a sessão, se houver, e tira o 2M Listen de perto do relógio até você abri-lo de novo.</p>
+          <div class="row start"><button id="quit" class="danger">Fechar o 2M Listen</button></div>
+        </section>
       </div>
-      <button id="using" title="Modelo e esforço solicitados. Clique para trocar ou ver o que a sessão confirmou."></button>
+    </div>
+
+    <div id="savebar" role="region" aria-label="Salvar alterações">
+      <p id="mdl-msg" role="status"></p>
+      <div id="leaving" role="alertdialog" aria-labelledby="leaving-text" hidden>
+        <span id="leaving-text">Há alterações não salvas.</span>
+        <button id="leave-back">Continuar editando</button><button id="leave-drop">Descartar e fechar</button><button id="leave-save" class="primary">Salvar e fechar</button>
+      </div>
+      <div id="saving" class="row">
+        <span id="dirty" class="grow"></span>
+        <button id="cancel" disabled>Cancelar alterações</button><button id="save" class="primary" disabled>Salvar</button>
+      </div>
+    </div>
+
+    <footer id="controls" aria-label="Controles do assistente">
+      <button id="using" title="Modelo e esforço solicitados. Clique para ver ou trocar em Inteligência Artificial.">Modelo em uso</button>
       <button id="btn-start" class="primary">Iniciar sessão</button>
       <div id="live">
-        <button id="btn-mic" title="Ligar ou desligar o microfone" aria-label="Microfone">🎙</button>
+        <button id="btn-mic" title="Ligar ou desligar o microfone (Ctrl+Alt+L)" aria-label="Microfone">🎙</button>
         <input id="text" type="text" placeholder="Ou escreva aqui…" aria-label="Escrever um pedido">
         <button id="btn-int" class="stop" title="Interromper a tarefa atual (a sessão continua)">■ Interromper</button>
         <button id="btn-stop" title="Encerrar a sessão (Ctrl+Alt+P)">Encerrar sessão</button>
@@ -100,6 +227,7 @@
   </section>
   <script src="cues.js"></script>
   <script src="approve-keys.js"></script>
+  <script src="settings.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

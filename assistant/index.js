@@ -24,6 +24,8 @@ const { Runs } = require('./runs');
 const { Updater, Installed } = require('./update');
 const { fetchModels } = require('./codex');
 const { exact } = require('./quick');
+const { PANEL, MIN, panelBounds, withDraft, applySettings, valid } = require('./panel');
+const { TEXT_SIZES } = require('./settings');
 const { execFile, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -31,7 +33,7 @@ const ROOT = path.join(__dirname, '..');
 const LISTEN_KEY = 'Control+Alt+L', PANEL_KEY = 'Control+Alt+O', STOP_KEY = 'Control+Alt+P', PEN_KEY = 'Control+Alt+D';
 const ENGINES = { claude: 'Claude', codex: 'Codex' };
 const MODELS = [['sonnet', 'Sonnet (mais rápido)'], ['opus', 'Opus (mais capaz)'], ['haiku', 'Haiku (mais leve)'], ['', 'Padrão da conta']];
-const PANEL = { width: 420, height: 600 };
+const BACKGROUND = '#181b20'; // o fundo da janela principal, o mesmo de ui.css
 
 let deps = null, overlay = null, session = null, cfg = null, open = false, passing = false, tray = null, notes = null;
 let status = { state: 'parada' }; // o último estado que a sessão informou
@@ -41,8 +43,10 @@ function loadCfg() {
   try { c = JSON.parse(fs.readFileSync(CFG_FILE(), 'utf8')); } catch {}
   delete c.speak; // das versões que liam as respostas em voz alta
   delete c.x; delete c.y; // do botão flutuante, que não existe mais
-  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, fast: true, sounds: true, context: true, ...c };
+  cfg = { enabled: true, engine: 'claude', model: 'sonnet', codexModel: '', codexEffort: '', codexCatalog: null, fast: true, sounds: true, context: true, textSize: 100, ...c };
   if (!Object.hasOwn(ENGINES, cfg.engine)) cfg.engine = 'claude';
+  if (!TEXT_SIZES.includes(cfg.textSize)) cfg.textSize = 100;
+  if (!valid(cfg.panel)) delete cfg.panel; // onde o painel estava da última vez
   delete cfg.codexModels; // lista antiga, sem os esforços: codexCatalog no lugar
 }
 function saveCfg() {
@@ -55,10 +59,10 @@ const shown = (w) => !!w && !w.isDestroyed() && w.isVisible();
 
 // ---------------------------------------------------------------- janelas
 // Todas ficam por cima dos programas, sem tirar o foco deles, e fora das capturas: a IA vê o que está atrás.
-function popup(title, size = { width: 320, height: 60 }) {
+function popup(title, size = { width: 320, height: 60 }, extra = {}) {
   const w = new BrowserWindow({
     ...size, frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
-    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false, focusable: false, title,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false, focusable: false, title, ...extra,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });
   w.setAlwaysOnTop(true, 'screen-saver');
@@ -78,11 +82,40 @@ function put(w, bounds) {
   w.setIgnoreMouseEvents(passing); // nesta ordem: ignorar o mouse antes de mostrar a faria sair nas capturas
 }
 function hide(w) { if (shown(w)) w.hide(); }
-function setFocusable(v, w = overlay) {
+// focus: já trazer o teclado para ela (aberta por voz, não tira o foco do programa em uso)
+function setFocusable(v, w = overlay, focus = v) {
   if (!w || w.isDestroyed()) return;
   w.setFocusable(v);
-  w.setSkipTaskbar(true);
-  if (v) w.focus();
+  w.setSkipTaskbar(!(w === overlay && mode === 'painel')); // só o painel aparece na barra de tarefas e no Alt+Tab
+  if (focus) w.focus();
+}
+
+// A janela principal tem duas formas. 'painel': ampla, retangular e redimensionável, com a conversa e as configurações; fica por cima de
+// tudo só durante a sessão, quando é nela que estão Interromper e Encerrar. 'cartao': só a confirmação, do tamanho dela, sempre por cima.
+let mode = '';
+function shape(next) {
+  if (!overlay || overlay.isDestroyed()) return;
+  if (mode !== next) {
+    mode = next;
+    const panel = next === 'painel';
+    if (!panel && overlay.isMaximized()) overlay.unmaximize();
+    overlay.setResizable(panel); overlay.setMaximizable(panel);
+    overlay.setMinimumSize(panel ? MIN.width : 0, panel ? MIN.height : 0);
+    overlay.setSkipTaskbar(!panel);
+  }
+  overlay.setAlwaysOnTop(mode !== 'painel' || active(), 'screen-saver');
+}
+// o lugar do painel: o da última vez, se ainda couber num monitor; senão, no meio do monitor em uso
+const panelPlace = (from = cfg.panel) => panelBounds(displayOf(here()).workArea, from, valid(from) ? screen.getDisplayMatching(from).workArea : null);
+let rememberTimer = null;
+function rememberPanel() {
+  if (mode !== 'painel' || !open || !overlay || overlay.isMaximized()) return;
+  clearTimeout(rememberTimer);
+  rememberTimer = setTimeout(() => {
+    if (mode !== 'painel' || !open || !overlay || overlay.isDestroyed() || overlay.isMaximized()) return;
+    cfg.panel = overlay.getBounds();
+    try { saveCfg(); } catch {} // é só o lugar da janela
+  }, 500);
 }
 
 // A janela principal (overlay) mostra o painel, quando aberto, ou só o cartão da confirmação que espera resposta. É a única por onde se
@@ -128,10 +161,11 @@ function arrange() {
   if (!overlay || overlay.isDestroyed()) return;
   const others = [], mouse = screen.getCursorScreenPoint(), target = messages.items.findLast(m => m.target)?.target;
   if (open) {
-    const a = displayOf(here()).workArea, width = Math.min(PANEL.width, a.width - 16), height = Math.min(PANEL.height, a.height - 16);
-    others.push({ x: a.x + a.width - width - 8, y: a.y + a.height - height - 8, width, height }); // junto do relógio, de onde ele é aberto
-    put(overlay, others[0]);
+    // ao abrir, no lugar da última vez; depois, onde e do tamanho que o usuário deixar
+    if (!shown(overlay) || mode !== 'painel') { shape('painel'); put(overlay, panelPlace()); }
+    others.push(overlay.getBounds());
   } else if (!card()) { cardSize = null; hide(overlay); }
+  else shape('cartao');
   // nesta ordem: a confirmação não se mexe por causa da pergunta, nem ela por causa da legenda
   for (const [name, w, size] of [['card', overlay, card() && cardSize], ['ask', askWin, ask && askSize], ['msg', msgWin, (messages.items.length || line) && msgSize]]) {
     if (!size || !w) { delete places[name]; if (name !== 'card') hide(w); continue; }
@@ -160,16 +194,18 @@ function arrange() {
 }
 
 // ---------------------------------------------------------------- painel: conversa e configurações
-let closedAt = 0, menuOpen = false;
+let closedAt = 0;
 // focus: o usuário foi até ele (ícone ou atalho). Aberto por voz, não tira o foco do programa em uso.
+// Fecha pelo ✕, por Esc, pelo atalho ou por voz; clicar fora não fecha mais (a página cuida das alterações não salvas).
 function setOpen(v, { focus = false, talk = false, at = '', command = '' } = {}) {
   if (!v && !open) return;
+  const was = open;
   open = v;
   if (!v) { closedAt = Date.now(); setFocusable(false); }
   send({ type: 'open', open, card: card() });
-  if (v) send({ type: 'config', on: !talk, at, command, focus });
+  if (v) send({ type: 'config', on: !talk, at, command, focus, again: was && !talk && !at && !command }); // again: já aberta, só vem para a frente
   arrange();
-  if (v) { overlay.moveTop(); if (focus) setFocusable(true); }
+  if (v) { overlay.moveTop(); setFocusable(true, overlay, focus); } // focável mesmo sem o foco: dá para clicar e usar o teclado nele
 }
 // Ctrl+Alt+O: com uma confirmação na tela, permite o que ela mostra (uma vez), sem Enter; sem ela, faz o mesmo que o ícone.
 // Quem responde é a página (ui.js): só ela sabe se o que o usuário está vendo é este pedido mesmo.
@@ -215,7 +251,7 @@ async function focusApproval() {
 }
 async function giveBack() {
   const hwnd = (await inUse)?.hwnd;
-  inUse = null; setFocusable(false);
+  inUse = null; setFocusable(open, overlay, false); // o painel continua focável, para o usuário voltar a ele com um clique
   if (hwnd) await desk('activate', { hwnd });
 }
 
@@ -237,9 +273,14 @@ function reveal() {
 
 function createOverlay() {
   if (overlay && !overlay.isDestroyed()) return;
-  overlay = popup('2M Listen', PANEL);
+  // opaca: o Windows não deixa redimensionar uma janela transparente, e o painel é redimensionável
+  overlay = popup('2M Listen', PANEL, { transparent: false, backgroundColor: BACKGROUND });
+  mode = '';
   overlay.webContents.on('render-process-gone', () => { if (session) session.stop('A interface do assistente parou.'); setOpen(false); recover(); });
-  overlay.on('blur', () => { setFocusable(false); if (open && !menuOpen) setOpen(false); }); // clicou fora: fecha, como os painéis do próprio Windows
+  // o cartão devolve o foco ao sair dele; o painel continua aberto e focável até ser fechado
+  overlay.on('blur', () => { if (!open) setFocusable(false); });
+  overlay.on('resized', rememberPanel);
+  overlay.on('moved', rememberPanel);
   overlay.on('closed', () => { if (session) session.stop(); overlay = null; });
   overlay.loadFile(path.join(__dirname, 'index.html'));
   // da primeira vez, a apresentação; depois, só um lembrete que some
@@ -529,7 +570,7 @@ function modelMenu() {
   return [
     { label: 'Modelo do Codex (vale no próximo pedido)', submenu: [radio(`${cfg.fast ? 'Automático' : 'Padrão'} (${v.standard.model})`, !v.choice.model, { model: '' }), ...v.models.map(m => radio(m.label, v.choice.model === m.id, { model: m.id }))] },
     { label: 'Esforço de raciocínio (vale no próximo pedido)', submenu: [radio(`Padrão (${v.standard.effort})`, !v.choice.effort, { effort: '' }), ...v.efforts.map(e => radio(e.label, v.choice.effort === e.id, { effort: e.id }))] },
-    { label: 'Modelo, esforço e diagnóstico…', click: showConfig },
+    { label: 'Modelo, esforço e diagnóstico…', click: showAt('mdl-title') },
   ];
 }
 // a lista muda com a conta: vem do Codex a cada sessão e, no painel, quando se pede
@@ -595,7 +636,7 @@ function startSession() {
       send(ev.type === 'status' ? { ...ev, card: card() } : ev);
       announce(ev);
       if (['status', 'partial', 'log', 'stopped'].includes(ev.type)) setLine();
-      if (ev.type === 'status') arrange();
+      if (ev.type === 'status') { if (open) shape('painel'); arrange(); } // o painel fica por cima só durante a sessão
       tray?.show(status, !!ask);
       const cue = cues.next(ev); // sempre: é ele que acompanha o estado, mesmo com os toques desligados
       if (cue === 'pronto') messages.add({ kind: 'aviso', text: 'Pode falar. Ctrl+Alt+P encerra.', ms: 4000 });
@@ -608,7 +649,7 @@ function startSession() {
 }
 
 const actions = {
-  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'permitir o que a confirmação na tela pede; sem ela, ir para a pergunta ou abrir as configurações'], [PEN_KEY, 'ligar e desligar a caneta, para desenhar à mão sobre a tela'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine }, state: session ? session.state : 'parada', update: updateView() }),
+  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'permitir o que a confirmação na tela pede; sem ela, ir para a pergunta ou abrir as configurações'], [PEN_KEY, 'ligar e desligar a caneta, para desenhar à mão sobre a tela'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine, textSize: cfg.textSize }, settings: savedSettings(), claudeModels: MODELS, state: session ? session.state : 'parada', update: updateView() }),
   update: () => applyUpdate(),
   start: () => startSession(),
   engine: (name) => setEngine(name),
@@ -624,7 +665,11 @@ const actions = {
   setContext: (on) => { cfg.context = !!on; saveCfg(); },
   setTabs: (on) => { if (on) permissions.allow(TABS); else permissions.revoke(TABS.key); send({ type: 'permissions' }); },
   pen: () => pen(),
-  models: () => models.view(session?.active ? session.d.engine : cfg.engine),
+  // draft: as escolhas ainda não salvas da página; vêm junto, em preview, as opções como ficariam com elas
+  models: (draft) => {
+    const engine = session?.active ? session.d.engine : cfg.engine, v = models.view(engine);
+    return draft && typeof draft === 'object' ? { ...v, preview: withDraft(cfg, draft, () => models.view(draft.engine === 'codex' || draft.engine === 'claude' ? draft.engine : engine)) } : v;
+  },
   chooseModel: (change) => models.choose(change && { ...(typeof change.model === 'string' ? { model: change.model } : {}), ...(typeof change.effort === 'string' ? { effort: change.effort } : {}) }),
   resetModel: () => models.reset(),
   fast: (on) => models.setFast(!!on),
@@ -640,8 +685,44 @@ const actions = {
   open: (v) => setOpen(!!v),
   focus: () => setFocusable(true),
   speechSettings: (code) => shell.openExternal(code === 'microfone' ? 'ms-settings:privacy-microphone' : 'ms-settings:privacy-speech'),
-  menu: () => { menuOpen = true; buildMenu().popup({ window: overlay, callback: () => { menuOpen = false; if (open && !overlay.isFocused()) setOpen(false); } }); },
+  menu: () => buildMenu().popup({ window: overlay }),
+  // ---- o painel em módulos (ui.js): as preferências com Salvar e Cancelar, e o que cada módulo mostra
+  settings: () => savedSettings(),
+  saveSettings: (changes) => {
+    const r = applySettings(changes, settingOps);
+    send({ type: 'models' });
+    return { ...r, saved: savedSettings() };
+  },
+  agents: (again) => agents(!!again),
+  about: () => ({ version: app.getVersion(), packaged: app.isPackaged, data: app.getPath('userData'), recipes: recipes.size, commands: commands.size, permissions: permissions.size }),
+  openData: async () => { const err = await shell.openPath(app.getPath('userData')); return err ? { ok: false, text: 'Não consegui abrir a pasta: ' + err } : { ok: true, text: '' }; },
+  forgetRecipes: () => { if (!recipes.size) return { ok: true, text: 'Nenhuma receita guardada.' }; forgetRecipes(); return { ok: true, text: 'Receitas apagadas.' }; },
+  quit: () => { if (session) session.stop(); app.quit(); },
 };
+// o que está salvo, como a página edita
+const savedSettings = () => ({
+  engine: cfg.engine, claudeModel: cfg.model ?? 'sonnet', codexModel: cfg.codexModel || '', codexEffort: cfg.codexEffort || '',
+  fast: !!cfg.fast, sounds: !!cfg.sounds, context: !!cfg.context, tabs: permissions.has(TABS.key), textSize: cfg.textSize,
+});
+// cada preferência gravada pela função de sempre, a mesma do menu do ícone e da voz
+const settingOps = {
+  textSize: (v) => { cfg.textSize = v; saveCfg(); },
+  sounds: (on) => actions.sounds(on),
+  context: (on) => actions.setContext(on),
+  tabs: (on) => actions.setTabs(on),
+  engine: (e) => setEngine(e),
+  claudeModel: (m) => { cfg.model = m; saveCfg(); },
+  fast: (on) => models.setFast(on),
+  codex: (change) => models.choose(change),
+};
+// as IAs que o app sabe usar e se o programa de cada uma está neste computador. Procurar leva um instante: vale por um minuto
+let agentList = null;
+function agents(again) {
+  if (again || !agentList || Date.now() - agentList.at > 60000) {
+    agentList = { at: Date.now(), list: Object.entries(ENGINES).map(([id, label]) => { const bin = deps.findBin(id); return { id, label, found: !!bin, path: bin || '' }; }) };
+  }
+  return agentList.list;
+}
 const buildMenu = () => Menu.buildFromTemplate([
   ...(updater.next ? [{ label: `Atualizar para a versão ${updater.next}`, enabled: !updating && !active(), click: applyUpdate }, { type: 'separator' }] : []),
   ...(active() ? [
@@ -688,7 +769,11 @@ function init(d) {
     cfg.enabled = !!c.enabled; cfg.model = ['sonnet', 'opus', 'haiku', ''].includes(c.model) ? c.model : 'sonnet';
     saveCfg(); setEnabled(cfg.enabled);
   });
-  for (const change of ['display-metrics-changed', 'display-removed']) screen.on(change, () => { erase(); sketch.clear(); arrange(); });
+  for (const change of ['display-metrics-changed', 'display-removed']) screen.on(change, () => {
+    erase(); sketch.clear();
+    if (open && shown(overlay) && !overlay.isMaximized()) overlay.setBounds(panelPlace(overlay.getBounds())); // o painel não fica num monitor que saiu
+    arrange();
+  });
   updater = app.isPackaged ? new Installed({ feed: require('electron-updater').autoUpdater, running: app.getVersion(), onChange: onUpdate })
     : new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
   setEnabled(cfg.enabled);

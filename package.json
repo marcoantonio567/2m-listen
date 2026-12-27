@@ -9,6 +9,7 @@
     "test": "node --test \"test/*.test.js\"",
     "tempos": "node scripts/tempos.js",
     "medir": "node scripts/medir.js",
+    "cenarios": "node scripts/cenarios",
     "instalar": "electron scripts/instalar.js",
     "desinstalar": "electron scripts/instalar.js --remover",
     "telas": "electron scripts/telas.js",

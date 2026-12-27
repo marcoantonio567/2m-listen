@@ -26,11 +26,11 @@ const MODULES = [
   { id: 'voz', label: 'Voz e escuta', keys: ['sounds'] },
   { id: 'acoes', label: 'Ações e controle', keys: [] },
   { id: 'aparencia', label: 'Aparência e acessibilidade', keys: ['textSize'] },
-  { id: 'privacidade', label: 'Privacidade e permissões', keys: ['context', 'tabs'] },
+  { id: 'privacidade', label: 'Privacidade', keys: ['context', 'tabs'] },
   { id: 'geral', label: 'Geral', keys: [] },
 ];
 // os lugares para onde o app manda a página (“Comandos lembrados…” no menu do ícone, editar um comando por voz)
-const PLACES = { 'cmd-title': 'acoes', 'cfg-title': 'privacidade', 'ctx-title': 'privacidade', 'mdl-title': 'ia' };
+const PLACES = { 'cmd-title': 'acoes', 'ctx-title': 'privacidade', 'mdl-title': 'ia' };
 const moduleOf = (at) => PLACES[at] || (MODULES.some(m => m.id === at) ? at : '');
 
 // só o que é conhecido e válido

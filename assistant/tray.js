@@ -8,8 +8,8 @@ const LOOK = { // cor do ponto (R, G, B) e o que o ícone diz com o mouse em cim
   parada: [null, 'parado'], iniciando: [[154, 161, 171], 'iniciando…'], mudo: [[154, 161, 171], 'sessão ativa, microfone desligado'],
   pronta: [[87, 184, 132], 'ouvindo: pode falar'], trabalhando: [[227, 179, 80], 'controlando o computador'], espera: [[224, 99, 99], 'esperando a sua resposta'],
 };
-// s: { state, mic, approval }; asking: há uma pergunta na tela
-const lookOf = (s, asking) => (s.approval || asking ? 'espera' : s.state === 'pronta' && !s.mic ? 'mudo' : s.state);
+// s: { state, mic }; asking: há uma pergunta na tela
+const lookOf = (s, asking) => (asking ? 'espera' : s.state === 'pronta' && !s.mic ? 'mudo' : s.state);
 
 function image(look) {
   const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'icon.ico')).resize({ width: SIZE, height: SIZE, quality: 'best' }), color = LOOK[look][0];

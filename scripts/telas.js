@@ -1,5 +1,5 @@
-// npm run telas: abre as janelas de verdade, com a IA, o microfone e a área de trabalho simulados, e confere a legenda, as perguntas, a
-// confirmação, o painel, o ícone e os atalhos. Leva uns 20 segundos e aparece na sua tela; usa uma pasta de dados própria, apagada na vez seguinte.
+// npm run telas: abre as janelas de verdade, com a IA, o microfone e a área de trabalho simulados, e confere a legenda, as perguntas,
+// o painel, o ícone e os atalhos (o app não tem mais cartão de confirmação). Leva uns 20 segundos e aparece na sua tela; usa uma pasta de dados própria, apagada na vez seguinte.
 //   npm run telas -- [pasta para guardar as imagens] [--so="iniciar|caneta": só as etapas com uma dessas palavras] [--escala=1.5: como num monitor em 150%]
 const { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen } = require('electron');
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
@@ -36,7 +36,6 @@ const click = (w, sel) => js(w, `document.querySelector(${JSON.stringify(sel)}).
 const say = (t) => s.onSpeech({ ev: 'final', text: t, end: Date.now() });
 const key = (w, keyCode) => { for (const type of ['keyDown', 'keyUp']) w.webContents.sendInputEvent({ type, keyCode }); };
 // pelo auxiliar, como um teclado: só assim o Windows deixa a janela tomar o foco. Se o atalho não for nosso, não aperta
-const press = async () => { assert.ok(globalShortcut.isRegistered('Control+Alt+O'), 'Ctrl+Alt+O em uso'); await real.call('keys', { keys: 'ctrl+alt+o', avoid: 0 }); };
 const inside = (w) => { const b = w.getBounds(), a = screen.getDisplayMatching(b).workArea; return b.x >= a.x && b.y >= a.y && b.x + b.width <= a.x + a.width && b.y + b.height <= a.y + a.height; };
 async function photo(name, w) {
   assert.ok(inside(w), name + ': fora da tela ' + JSON.stringify(w.getBounds()));
@@ -198,33 +197,14 @@ step('pergunta: número pelo teclado, depois do atalho', async () => {
   key(question(), '1'); await sleep(50); question().webContents.sendInputEvent({ type: 'char', keyCode: '1' });
   await until('responder', () => !on(question())); await until('pedido', () => told.some(m => JSON.stringify(m).includes('Abrir Relatório'))); s.interrupt(); s.state = 'pronta'; s.interrupting = 0; s.stopping = false; s.emitStatus();
 });
-step('confirmação: não toma o foco, a IA não alcança, o atalho permite na hora; clicando nela, Enter permite e Esc recusa', async () => {
-  s.state = 'trabalhando'; s.emitStatus();
+step('a IA não alcança a janela do 2M Listen nem o atalho dela; a legenda fica fora das capturas', async () => {
   const exe = await helper.build(data); real = helper.start(exe, 'desktop', {});
-  let ok = null; const ask = () => { ok = null; s.approve({ title: 'Enviar o e-mail para ana@exemplo.com', once: 'x' }, 'Assunto: Relatório de vendas\nSegue o relatório de maio.').then(v => { ok = v; }); };
-  ask(); await until('cartão', () => on(main())); assert.ok(!main().isFocused()); assert.ok(main().getBounds().height < 420, 'só o cartão'); await photo('7-confirmacao', main());
-  assert.match(await text(main()), /Ctrl\+Alt\+O: Permitir uma vez/);
-  globalShortcut.run('Control+Alt+O'); await sleep(150); assert.strictEqual(ok, null, 'acabou de aparecer: o toque não era para ela');
-  await sleep(800); assert.strictEqual(ok, null); await assert.rejects(real.call('keys', { keys: 'ctrl+alt+a+o', avoid: s.d.overlay.hwnd() }), /só o usuário/); // a IA não aperta o atalho
-  await press(); await until('permitir pelo atalho', () => ok === true); await until('sumir', () => !on(main())); assert.ok(!main().isFocused());
-  // teclas seguradas: o Windows repete o atalho, e o pedido seguinte continua esperando
-  await sleep(200); const { call } = real; let holding = true; real.call = (op, a) => (op === 'held' && holding ? Promise.resolve({ down: true }) : call(op, a));
-  ask(); await until('segundo', () => on(main())); await sleep(900); globalShortcut.run('Control+Alt+O'); await until('permitir', () => ok === true);
-  ask(); await until('terceiro', () => on(main())); await sleep(900); globalShortcut.run('Control+Alt+O'); await sleep(200); assert.strictEqual(ok, null, 'segurar permitiu o pedido seguinte');
-  holding = false; await sleep(200); globalShortcut.run('Control+Alt+O'); await until('permitir', () => ok === true); await until('sumir', () => !on(main()));
-  const activate = async () => { const b = main().getBounds(); await sleep(200); await real.call('click', { ...screen.dipToScreenPoint({ x: b.x + 60, y: b.y + 22 }), button: 'esquerdo', count: 1, avoid: 0 }); await until('foco', () => main().isFocused()); }; // o clique do usuário
-  ask(); await until('quarto', () => on(main())); await sleep(800); await activate(); await until('ativa', async () => /Enter:/.test(await text(main())));
+  await assert.rejects(real.call('keys', { keys: 'ctrl+alt+a+o', avoid: s.d.overlay.hwnd() }), /só o usuário/); // a IA não aperta o atalho
+  globalShortcut.run('Control+Alt+O'); await until('painel', () => on(main()) && main().isFocused()); await sleep(300);
   const hwnd = s.d.overlay.hwnd(), b = main().getBounds(), c = screen.dipToScreenPoint({ x: b.x + b.width - 60, y: b.y + b.height - 50 });
-  assert.deepStrictEqual(await real.call('keys', { keys: 'f15', avoid: hwnd }).then(r => r.overlay), true); // as teclas da IA são recusadas
-  assert.strictEqual((await real.call('click', { ...c, button: 'esquerdo', count: 1, avoid: hwnd })).overlay, true); assert.strictEqual(ok, null); // e os cliques
-  key(main(), 'Return'); await until('permitir', () => ok === true); await until('sumir', () => !on(main()));
-  ask(); await until('de novo', () => on(main())); await activate(); await sleep(100);
-  key(main(), 'Escape'); await until('recusar', () => ok === false); await until('sumir', () => !on(main()));
-  // o clique de verdade em Recusar chega, mesmo no cartão que voltou do mesmo tamanho
-  for (let i = 0; i < 2; i++) {
-    ask(); await until('cartão', () => on(main())); await sleep(300); const b = main().getBounds(), r = await js(main(), "(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(document.getElementById('ap-no').getBoundingClientRect())");
-    await real.call('click', { ...screen.dipToScreenPoint({ x: Math.round(b.x + r.x), y: Math.round(b.y + r.y) }), button: 'esquerdo', count: 1, avoid: 0 }); await until('recusar com o mouse', () => ok === false); await until('sumir', () => !on(main()));
-  }
+  assert.strictEqual((await real.call('keys', { keys: 'f15', avoid: hwnd })).overlay, true); // as teclas da IA são recusadas
+  assert.strictEqual((await real.call('click', { ...c, button: 'esquerdo', count: 1, avoid: hwnd })).overlay, true); // e os cliques
+  await sleep(900); globalShortcut.run('Control+Alt+O'); await until('fechar', () => !on(main()));
   s.state = 'pronta'; s.emitStatus(); await js(caption(), "document.querySelectorAll('.close').forEach(b => b.click())"); await until('legenda sumir', () => !on(caption()));
   // a legenda, que já sumiu e voltou várias vezes, continua fora das capturas que vão para a IA
   const patch = async (b) => { const r = await real.call('shot', { screen: 0, maxW: 10000 }), img = nativeImage.createFromBuffer(Buffer.from(r.jpg, 'base64')), p = screen.dipToScreenPoint(b), q = screen.dipToScreenPoint({ x: b.x + b.width, y: b.y + b.height }); return img.crop({ x: p.x - r.x, y: p.y - r.y, width: q.x - p.x, height: q.y - p.y }).toBitmap(); };
@@ -243,11 +223,8 @@ step('configurações por voz (sem tirar o foco) e pelo atalho; fecham por voz e
   say('Abra as configurações do 2M Listen'); await until('painel', () => on(main())); assert.ok(!main().isFocused());
   await until('conteúdo', async () => /Inteligência Artificial/.test(await text(main())) && await js(main(), "!document.getElementById('view-ia').hidden")); await photo('8-configuracoes', main());
   say('Feche as configurações'); await until('fechar', () => !on(main()));
-  globalShortcut.run('Control+Alt+O'); await until('atalho', () => on(main()) && main().isFocused()); await sleep(100);
-  let ok = null; s.state = 'trabalhando'; s.approve({ title: 'Excluir o arquivo', once: 'y' }).then(v => { ok = v; }); // com o painel aberto, a confirmação vem nele
-  await until('confirmação no painel', async () => /Excluir o arquivo/.test(await text(main())) && main().getBounds().height > 420); await photo('9-confirmacao-no-painel', main());
-  await click(main(), '#ap-no'); await until('recusar', () => ok === false); s.state = 'pronta'; s.emitStatus();
-  if (on(main())) globalShortcut.run('Control+Alt+O'); await until('fechar', () => !on(main()));
+  globalShortcut.run('Control+Alt+O'); await until('atalho', () => on(main()) && main().isFocused()); await sleep(900);
+  globalShortcut.run('Control+Alt+O'); await until('fechar', () => !on(main()));
 });
 step('menu do ícone', async () => {
   let items = null; const popup = Menu.prototype.popup; Menu.prototype.popup = function (o) { items = this.items; o.callback(); };
@@ -264,7 +241,7 @@ step('microfone pelo atalho; encerrar avisa e limpa a tela', async () => {
 });
 
 app.whenReady().then(async () => {
-  // os atalhos são registrados de verdade; quase sempre aqui só se chama o que cada um faz. O do foco é apertado mesmo (press)
+  // os atalhos são registrados de verdade; aqui só se chama o que cada um faz
   const keys = new Map(), register = globalShortcut.register.bind(globalShortcut);
   globalShortcut.register = (k, fn) => { keys.set(k, fn); const ok = register(k, fn); if (!ok) console.log('   em uso por outro programa (o 2M Listen aberto?): ' + k); return true; };
   globalShortcut.run = (k) => keys.get(k)();

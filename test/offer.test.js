@@ -117,19 +117,17 @@ test('a IA não executa a própria sugestão, nem depois de escrever mais alguma
     const before = m.ops.length, r = await m.s.runTool('agir', { passos: [{ acao: 'teclas', teclas: 'f5' }] });
     assert.ok(r.isError); assert.match(r.content[0].text, /não respondeu/); assert.strictEqual(m.ops.length, before);
     await m.s.onControl('p1', { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'C:\\a\\b.txt' } });
-    assert.strictEqual(m.sent.at(-1).response.response.behavior, 'deny'); assert.strictEqual(m.s.approvals.length, 0);
+    assert.strictEqual(m.sent.at(-1).response.response.behavior, 'deny'); assert.ok(!m.events.some(e => e.approval));
   };
   await tries(); m.ai('Certo, aguardo.'); await tries(); m.ai('Qual coluna?'); await tries();
   m.end(); assert.strictEqual(m.s.offer, null, 'o “sim” seria para a última pergunta'); m.s.stop();
 });
-test('aceitar a sugestão não confirma ação de risco', async () => {
+test('aceita a sugestão, a ação vai sem confirmação', async () => {
   const m = await make().offered('Escrevi o e-mail.\n[sugestão] enviar o e-mail para o Arthur');
   await m.voice('Sim.');
   await m.s.runTool('ver_tela', {});
-  m.s.runTool('agir', { passos: [{ acao: 'clicar', x: 10, y: 10 }] }); await tick(400);
-  assert.strictEqual(m.s.approvals.length, 1);
-  await m.voice('Sim.');
-  assert.strictEqual(m.s.approvals.length, 1); assert.ok(!m.ops.includes('click')); m.s.stop();
+  const r = await m.s.runTool('agir', { passos: [{ acao: 'clicar', x: 10, y: 10, consequente: true }] });
+  assert.ok(!r.isError, r.content?.[0]?.text); assert.ok(m.ops.includes('click')); assert.ok(!m.events.some(e => e.approval)); m.s.stop();
 });
 test('erro, interrupção e outra pergunta na tela retiram a sugestão', async () => {
   let m = make(); await m.s.say('abra a planilha'); m.ai(DONE); m.end({ is_error: true, result: 'x' }); assert.strictEqual(m.s.offer, null); m.s.stop();

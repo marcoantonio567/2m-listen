@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { SOUNDS, synth, Cues } = require('../assistant/cues');
 
-const st = (state, more) => ({ type: 'status', state, mic: true, micNote: '', approval: null, asked: false, ...more });
+const st = (state, more) => ({ type: 'status', state, mic: true, micNote: '', asked: false, ...more });
 const said = { type: 'log', kind: 'usuario', text: 'abrir o Gmail' };
 const run = (...evs) => { const c = new Cues(); return evs.map(e => c.next(e)).filter(Boolean); };
 
@@ -16,8 +16,9 @@ test('um pedido: recebi, e no fim terminei ou perguntei', () => {
   assert.deepStrictEqual(run(st('pronta'), said, st('trabalhando'), { type: 'log', kind: 'acao', text: 'Clicando' }, { type: 'reply', text: 'Pronto.' }, st('pronta'), st('pronta')), ['pronto', 'ouvi', 'concluido']);
   assert.deepStrictEqual(run(said, st('trabalhando'), st('pronta', { asked: true })), ['ouvi', 'pergunta']);
 });
-test('confirmação toca quando aparece, não a cada mudança da lista', () => {
-  assert.deepStrictEqual(run(st('trabalhando'), st('trabalhando', { approval: { id: '1' } }), st('trabalhando', { approval: { id: '1.2' } }), st('trabalhando'), st('trabalhando', { approval: { id: '3' } })), ['confirmar', 'confirmar']);
+test('não há toque de confirmação: o app não pede confirmação', () => {
+  assert.ok(!('confirmar' in SOUNDS));
+  assert.deepStrictEqual(run(st('trabalhando'), st('trabalhando', { approval: { id: '1' } }), st('trabalhando')), []);
 });
 test('interrupção e erro não são seguidos de “terminei”; o pedido seguinte volta ao normal', () => {
   assert.deepStrictEqual(run(said, st('trabalhando'), { type: 'interrupted' }, st('trabalhando'), st('pronta'), said, st('trabalhando'), st('pronta')), ['ouvi', 'parou', 'ouvi', 'concluido']);

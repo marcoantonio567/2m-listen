@@ -1,5 +1,5 @@
-// Assistente do computador: nada fica fixo na tela. O que ele diz aparece numa legenda temporária por cima dos programas; perguntas e
-// confirmações, só enquanto esperam resposta; a conversa e as configurações, pelo ícone perto do relógio, por atalho ou por voz.
+// Assistente do computador: nada fica fixo na tela. O que ele diz aparece numa legenda temporária por cima dos programas; perguntas,
+// só enquanto esperam resposta; a conversa e as configurações, pelo ícone perto do relógio, por atalho ou por voz. O app não pede confirmações.
 // Aqui ficam as janelas e a ligação com o app; a conversa e as ações ficam em session.js.
 const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Menu } = require('electron');
 const path = require('path');
@@ -10,14 +10,12 @@ const { choose, stay, over, has, grow, big } = require('./place');
 const { createCursor, protect } = require('./cursor');
 const { createDrawings } = require('./draw');
 const { createSketch } = require('./sketch');
-const { TABS } = require('./context');
 const { lifetime } = require('./marks');
 const { createTray } = require('./tray');
 const { Cues } = require('./cues');
 const { Recipes } = require('./recipes');
 const { Commands } = require('./commands');
 const { Timings } = require('./timings');
-const { Permissions } = require('./permissions');
 const { Models } = require('./models');
 const { Notes } = require('./notes');
 const { Runs } = require('./runs');
@@ -48,6 +46,12 @@ function loadCfg() {
   if (!TEXT_SIZES.includes(cfg.textSize)) cfg.textSize = 100;
   if (!valid(cfg.panel)) delete cfg.panel; // onde o painel estava da última vez
   delete cfg.codexModels; // lista antiga, sem os esforços: codexCatalog no lugar
+  if (typeof cfg.tabs !== 'boolean') cfg.tabs = oldTabs();
+}
+// As abas dos navegadores ficavam ligadas como uma “permissão liberada”, em assistente-permissoes.json, que o app não usa mais.
+// Quem as tinha ligado continua com elas ligadas; o arquivo antigo não é apagado nem gravado.
+function oldTabs() {
+  try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'assistente-permissoes.json'), 'utf8')).some(p => p?.key === 'contexto:abas'); } catch { return false; }
 }
 function saveCfg() {
   fs.mkdirSync(path.dirname(CFG_FILE()), { recursive: true });
@@ -90,20 +94,18 @@ function setFocusable(v, w = overlay, focus = v) {
   if (focus) w.focus();
 }
 
-// A janela principal tem duas formas. 'painel': ampla, retangular e redimensionável, com a conversa e as configurações; fica por cima de
-// tudo só durante a sessão, quando é nela que estão Interromper e Encerrar. 'cartao': só a confirmação, do tamanho dela, sempre por cima.
+// A janela principal é o painel: ampla, retangular e redimensionável, com a conversa e as configurações; fica por cima de
+// tudo só durante a sessão, quando é nela que estão Interromper e Encerrar.
 let mode = '';
 function shape(next) {
   if (!overlay || overlay.isDestroyed()) return;
   if (mode !== next) {
     mode = next;
-    const panel = next === 'painel';
-    if (!panel && overlay.isMaximized()) overlay.unmaximize();
-    overlay.setResizable(panel); overlay.setMaximizable(panel);
-    overlay.setMinimumSize(panel ? MIN.width : 0, panel ? MIN.height : 0);
-    overlay.setSkipTaskbar(!panel);
+    overlay.setResizable(true); overlay.setMaximizable(true);
+    overlay.setMinimumSize(MIN.width, MIN.height);
+    overlay.setSkipTaskbar(false);
   }
-  overlay.setAlwaysOnTop(mode !== 'painel' || active(), 'screen-saver');
+  overlay.setAlwaysOnTop(active(), 'screen-saver');
 }
 // o lugar do painel: o da última vez, se ainda couber num monitor; senão, no meio do monitor em uso
 const panelPlace = (from = cfg.panel) => panelBounds(displayOf(here()).workArea, from, valid(from) ? screen.getDisplayMatching(from).workArea : null);
@@ -118,16 +120,13 @@ function rememberPanel() {
   }, 500);
 }
 
-// A janela principal (overlay) mostra o painel, quando aberto, ou só o cartão da confirmação que espera resposta. É a única por onde se
-// confirma: o helper.cs recusa os cliques e as teclas da própria IA nela.
-let cardSize = null; // tamanho do cartão, medido pela página
-const card = () => !open && !!status.approval;
+// A janela principal (overlay) só aparece com o painel aberto. O helper.cs recusa os cliques e as teclas da própria IA nela: as configurações são do usuário.
 
 // Onde cada uma aparece (place.js): a legenda, ao lado do elemento de que fala; sem um, e as outras, onde tapam menos coisa, no monitor em que o
-// mouse está quando a primeira surge. O lugar é escolhido quando a janela surge e fica: a confirmação não sai debaixo do mouse porque a legenda mudou.
+// mouse está quando a primeira surge. O lugar é escolhido quando a janela surge e fica: a pergunta não sai debaixo do mouse porque a legenda mudou.
 // A legenda escolhe de novo a cada pedido, a cada mensagem e quando o assistente vai agir debaixo dela.
 let spot = null;                       // o monitor delas
-const places = {};                     // { card, ask, msg }: { id do monitor, place }
+const places = {};                     // { ask, msg }: { id do monitor, place }
 let view = null, looking = null;       // o que há na tela, visto agora há pouco: { id, at, map }; e o monitor que está sendo olhado
 let attention = null, moveMsg = false; // onde o assistente agiu por último neste pedido; a legenda tem de escolher outro lugar
 const LOOK_MS = 250, FRESH_MS = 500;
@@ -164,15 +163,14 @@ function arrange() {
     // ao abrir, no lugar da última vez; depois, onde e do tamanho que o usuário deixar
     if (!shown(overlay) || mode !== 'painel') { shape('painel'); put(overlay, panelPlace()); }
     others.push(overlay.getBounds());
-  } else if (!card()) { cardSize = null; hide(overlay); }
-  else shape('cartao');
-  // nesta ordem: a confirmação não se mexe por causa da pergunta, nem ela por causa da legenda
-  for (const [name, w, size] of [['card', overlay, card() && cardSize], ['ask', askWin, ask && askSize], ['msg', msgWin, (messages.items.length || line) && msgSize]]) {
-    if (!size || !w) { delete places[name]; if (name !== 'card') hide(w); continue; }
+  } else hide(overlay);
+  // nesta ordem: a pergunta não se mexe por causa da legenda
+  for (const [name, w, size] of [['ask', askWin, ask && askSize], ['msg', msgWin, (messages.items.length || line) && msgSize]]) {
+    if (!size || !w) { delete places[name]; hide(w); continue; }
     const msg = name === 'msg', now = places[name];
     if (msg && moveMsg && now && !target && shown(w) && has(w.getBounds(), mouse)) moveMsg = false; // o usuário está nela
     const again = msg && moveMsg, id = msg && target ? screen.getDisplayMatching(target).id : now && !again ? now.id : here();
-    const area = displayOf(id).workArea, s = name === 'card' ? { ...size, height: Math.min(size.height, Math.round(area.height * .7)) } : size;
+    const area = displayOf(id).workArea, s = size;
     const drawn = msg ? drawings.at(id).filter(b => !big(b, area)) : []; // a legenda não tapa o que ela mesma está mostrando
     let r = now && now.id === id ? stay(now.place, s, area, [...others, ...drawn]) : null;
     if (!r || again) {
@@ -186,7 +184,7 @@ function arrange() {
       const best = free && free.rect.height >= s.height ? free : choose(s, area, { ...o, others });
       if (msg) moveMsg = false;
       if (msg && messages.items.length > 1 && (!best || best.rect.height < s.height)) return messages.dropOldest(); // a página mede de novo
-      if (!best) { delete places[name]; if (name !== 'card') hide(w); continue; }
+      if (!best) { delete places[name]; hide(w); continue; }
       places[name] = { id, place: best.place }; r = best.rect;
     }
     put(w, r); others.push(r);
@@ -202,34 +200,30 @@ function setOpen(v, { focus = false, talk = false, at = '', command = '' } = {})
   const was = open;
   open = v;
   if (!v) { closedAt = Date.now(); setFocusable(false); }
-  send({ type: 'open', open, card: card() });
+  send({ type: 'open', open });
   if (v) send({ type: 'config', on: !talk, at, command, focus, again: was && !talk && !at && !command }); // again: já aberta, só vem para a frente
   arrange();
   if (v) { overlay.moveTop(); setFocusable(true, overlay, focus); } // focável mesmo sem o foco: dá para clicar e usar o teclado nele
 }
-// Ctrl+Alt+O: com uma confirmação na tela, permite o que ela mostra (uma vez), sem Enter; sem ela, faz o mesmo que o ícone.
-// Quem responde é a página (ui.js): só ela sabe se o que o usuário está vendo é este pedido mesmo.
-// Segurado, o Windows repete o atalho: só o primeiro toque vale, para ele não permitir também o pedido seguinte, que ninguém leu.
+// Ctrl+Alt+O: o mesmo que o ícone. Segurado, o Windows repete o atalho: só o primeiro toque vale, para a janela não abrir e fechar sem parar.
 const PANEL_VK = 0x4F; // a tecla O
 let held = false;
 function panelKey() {
   if (held) return;
   held = true; released();
-  if (!status.approval) return goTo();
-  if (shown(overlay)) send({ type: 'allow', id: status.approval.id });
+  goTo();
 }
 async function released() {
-  while (active()) { // fora da sessão não há o que permitir
+  while (active()) { // fora da sessão não há como saber se a tecla foi solta: o próximo toque já vale
     await new Promise(r => setTimeout(r, 60));
     const r = await desk('held', { vk: PANEL_VK });
     if (r && !r.down) break;
   }
   held = false;
 }
-// o ícone: leva ao que espera resposta; sem nada esperando, abre e fecha as configurações
+// o ícone: leva à pergunta que espera resposta; sem ela, abre e fecha as configurações
 async function goTo() {
   if (!overlay || overlay.isDestroyed()) return setEnabled(true);
-  if (status.approval) { await focusApproval(); return send({ type: 'focusApproval' }); }
   if (ask && askWin) { setFocusable(true, askWin); return askWin.webContents.send('assistant:event', { focus: true }); }
   if (open && overlay.isFocused()) return setOpen(false);
   setOpen(true, { focus: true });
@@ -242,18 +236,8 @@ function listen() {
   if (!on) messages.add({ kind: 'aviso', text: 'Microfone desligado. Ctrl+Alt+L liga de novo.', ms: 5000 });
 }
 
-// A confirmação ativada para responder pelo teclado: fica com o foco só até a resposta, e a janela em uso o recebe de volta antes de a tarefa seguir.
-let inUse = null; // promessa com a janela que estava em uso
+// o auxiliar da sessão, para o que a janela precisa saber da tela; sem resposta em ms, segue sem ela
 const desk = (op, args, ms = 700) => Promise.race([Promise.resolve().then(() => session.desk.call(op, args)), new Promise(r => setTimeout(r, ms))]).catch(() => null);
-async function focusApproval() {
-  setFocusable(true); // já: o Windows só deixa tomar o foco logo depois da tecla ou do clique
-  inUse = desk('front', { avoid: handle(overlay) }); // sem contar as nossas, a da frente é a que estava em uso
-}
-async function giveBack() {
-  const hwnd = (await inUse)?.hwnd;
-  inUse = null; setFocusable(open, overlay, false); // o painel continua focável, para o usuário voltar a ele com um clique
-  if (hwnd) await desk('activate', { hwnd });
-}
 
 // Sem o processo que a desenha, a janela fica transparente e os toques param. Recarregar resolve.
 // Depois de 3 quedas em um minuto, para de tentar: abrir o app pelo atalho tenta de novo (reveal).
@@ -277,7 +261,7 @@ function createOverlay() {
   overlay = popup('2M Listen', PANEL, { transparent: false, backgroundColor: BACKGROUND });
   mode = '';
   overlay.webContents.on('render-process-gone', () => { if (session) session.stop('A interface do assistente parou.'); setOpen(false); recover(); });
-  // o cartão devolve o foco ao sair dele; o painel continua aberto e focável até ser fechado
+  // fechado, não fica com o foco; aberto, continua focável até ser fechado
   overlay.on('blur', () => { if (!open) setFocusable(false); });
   overlay.on('resized', rememberPanel);
   overlay.on('moved', rememberPanel);
@@ -397,7 +381,7 @@ function pen() {
   return sketch.toggle();
 }
 const openNote = (title, text) => notes.show(title, text);
-// a legenda só pode isto; confirmações são só na janela principal
+// a legenda só pode isto
 const messageActions = {
   ready: () => sendMessages(),
   size: (w, h) => { if (w > 0 && h > 0) { msgSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
@@ -467,7 +451,7 @@ function showAsk(a) {
   w.loadFile(path.join(__dirname, 'ask.html'));
 }
 function closeAsk() { const w = askWin; ask = askSize = askWin = null; if (w && !w.isDestroyed()) w.destroy(); }
-// responde só à pergunta que está na tela; permissões são só na janela principal
+// responde só à pergunta que está na tela
 const askActions = {
   ready: () => sendAsk(),
   size: (w, h) => { if (ask && w > 0 && h > 0) { askSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
@@ -543,12 +527,7 @@ async function resolve(target) {
 }
 
 // ---------------------------------------------------------------- tarefas aprendidas e tempos
-let recipes = null, permissions = null, models = null, commands = null;
-function revoke(change) {
-  // na memória já deixou de valer; se não gravar, voltaria ao reabrir o app: o usuário precisa saber
-  try { change(); } catch (e) { send({ type: 'log', kind: 'erro', text: 'A permissão foi revogada só até fechar o app; não consegui salvar: ' + e.message }); }
-  send({ type: 'permissions' });
-}
+let recipes = null, models = null, commands = null;
 function forgetRecipes() {
   recipes.clear();
   const ev = { type: 'log', kind: 'aviso', text: 'Receitas apagadas.' }; send(ev); announce(ev);
@@ -612,6 +591,7 @@ function startSession() {
       owns: (hwnd) => handle(msgWin) === hwnd || handle(askWin) === hwnd || cursor.owns(hwnd) || drawings.owns(hwnd) || sketch.owns(hwnd),
     },
     context: () => cfg.context,
+    tabs: () => !!cfg.tabs,
     drawn: () => sketch.take(),
     hasDrawn: () => sketch.drawn || sketch.on,
     cursor,
@@ -620,7 +600,6 @@ function startSession() {
     resolve,
     recipes,
     commands,
-    permissions,
     timings: new Timings(path.join(app.getPath('userData'), 'assistente-tempos.jsonl')),
     emit: (ev) => {
       if (ev.type === 'status') {
@@ -633,7 +612,7 @@ function startSession() {
       if (ev.type === 'ask') showAsk(ev.ask);
       if (ev.type === 'sketch') { if (!ev.on) sketch.clear(); else if (!sketch.on) pen(); return; } // “quero desenhar na tela”, “apague o desenho”
       if (ev.type === 'config') return setOpen(!ev.close, { talk: ev.talk, command: ev.command }); // “abra as configurações”, “edite o comando…”
-      send(ev.type === 'status' ? { ...ev, card: card() } : ev);
+      send(ev);
       announce(ev);
       if (['status', 'partial', 'log', 'stopped'].includes(ev.type)) setLine();
       if (ev.type === 'status') { if (open) shape('painel'); arrange(); } // o painel fica por cima só durante a sessão
@@ -649,21 +628,17 @@ function startSession() {
 }
 
 const actions = {
-  ready: () => ({ open, card: card(), status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'permitir o que a confirmação na tela pede; sem ela, ir para a pergunta ou abrir as configurações'], [PEN_KEY, 'ligar e desligar a caneta, para desenhar à mão sobre a tela'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine, textSize: cfg.textSize }, settings: savedSettings(), claudeModels: MODELS, state: session ? session.state : 'parada', update: updateView() }),
+  ready: () => ({ open, status, keys: [[LISTEN_KEY, 'começar a ouvir; na sessão, ligar e desligar o microfone'], [PANEL_KEY, 'ir para a pergunta na tela ou abrir e fechar as configurações'], [PEN_KEY, 'ligar e desligar a caneta, para desenhar à mão sobre a tela'], [STOP_KEY, 'encerrar a sessão, em qualquer programa']].map(([key, what]) => [keyName(key), what, key === STOP_KEY || globalShortcut.isRegistered(key)]), cfg: { sounds: cfg.sounds, engine: cfg.engine, textSize: cfg.textSize }, settings: savedSettings(), claudeModels: MODELS, state: session ? session.state : 'parada', update: updateView() }),
   update: () => applyUpdate(),
   start: () => startSession(),
   engine: (name) => setEngine(name),
   stop: () => session && session.stop(),
   interrupt: () => session && session.interrupt(),
   mic: (on) => session && session.setMic(!!on),
-  size: (w, h) => { if (card() && w > 0 && h > 0) { cardSize = { width: Math.ceil(w), height: Math.ceil(h) }; arrange(); } },
   text: (t) => { setOpen(false); if (session) session.say(String(t).slice(0, 8000)); },
-  approve: async (id, choice, focused) => { if (focused) await giveBack(); if (session) session.answer(id, choice); send({ type: 'permissions' }); },
-  focusApproval: () => focusApproval(),
-  permissions: () => permissions.list,
-  context: () => ({ on: cfg.context, tabs: permissions.has(TABS.key), sent: session?.shared || '' }),
+  context: () => ({ on: cfg.context, tabs: !!cfg.tabs, sent: session?.shared || '' }),
   setContext: (on) => { cfg.context = !!on; saveCfg(); },
-  setTabs: (on) => { if (on) permissions.allow(TABS); else permissions.revoke(TABS.key); send({ type: 'permissions' }); },
+  setTabs: (on) => { cfg.tabs = !!on; saveCfg(); },
   pen: () => pen(),
   // draft: as escolhas ainda não salvas da página; vêm junto, em preview, as opções como ficariam com elas
   models: (draft) => {
@@ -675,8 +650,6 @@ const actions = {
   fast: (on) => models.setFast(!!on),
   refreshModels: () => refreshModels(),
   clearRuns: () => { try { models.clearRuns(); return { ok: true, text: 'Registro de execuções apagado.' }; } catch (e) { return { ok: false, text: 'Não consegui apagar o registro: ' + e.message }; } },
-  revoke: (key) => revoke(() => permissions.revoke(key)),
-  revokeAll: () => revoke(() => permissions.clear()),
   commands: () => commands.view(),
   editCommand: (id, change) => commands.edit(id, change && typeof change === 'object' ? change : {}),
   forgetCommand: (id) => commands.forget(id),
@@ -694,7 +667,7 @@ const actions = {
     return { ...r, saved: savedSettings() };
   },
   agents: (again) => agents(!!again),
-  about: () => ({ version: app.getVersion(), packaged: app.isPackaged, data: app.getPath('userData'), recipes: recipes.size, commands: commands.size, permissions: permissions.size }),
+  about: () => ({ version: app.getVersion(), packaged: app.isPackaged, data: app.getPath('userData'), recipes: recipes.size, commands: commands.size }),
   openData: async () => { const err = await shell.openPath(app.getPath('userData')); return err ? { ok: false, text: 'Não consegui abrir a pasta: ' + err } : { ok: true, text: '' }; },
   forgetRecipes: () => { if (!recipes.size) return { ok: true, text: 'Nenhuma receita guardada.' }; forgetRecipes(); return { ok: true, text: 'Receitas apagadas.' }; },
   quit: () => { if (session) session.stop(); app.quit(); },
@@ -702,7 +675,7 @@ const actions = {
 // o que está salvo, como a página edita
 const savedSettings = () => ({
   engine: cfg.engine, claudeModel: cfg.model ?? 'sonnet', codexModel: cfg.codexModel || '', codexEffort: cfg.codexEffort || '',
-  fast: !!cfg.fast, sounds: !!cfg.sounds, context: !!cfg.context, tabs: permissions.has(TABS.key), textSize: cfg.textSize,
+  fast: !!cfg.fast, sounds: !!cfg.sounds, context: !!cfg.context, tabs: !!cfg.tabs, textSize: cfg.textSize,
 });
 // cada preferência gravada pela função de sempre, a mesma do menu do ícone e da voz
 const settingOps = {
@@ -739,7 +712,6 @@ const buildMenu = () => Menu.buildFromTemplate([
   ...modelMenu(),
   { label: 'Modo rápido', type: 'checkbox', checked: !!cfg.fast, click: () => { const ev = { type: 'log', kind: 'acao', text: models.setFast(!cfg.fast).text }; send(ev); announce(ev); } },
   { label: `Comandos lembrados (${commands.size})…`, click: showAt('cmd-title') },
-  { label: `Permissões liberadas (${permissions.size})…`, click: showAt('cfg-title') },
   { label: recipes.size ? `Apagar receitas guardadas (${recipes.size})` : 'Nenhuma receita guardada', enabled: recipes.size > 0, click: forgetRecipes },
   { type: 'separator' },
   { label: 'Fechar o 2M Listen', click: () => { if (session) session.stop(); app.quit(); } },
@@ -750,7 +722,6 @@ const buildMenu = () => Menu.buildFromTemplate([
 function init(d) {
   deps = d;
   loadCfg();
-  permissions = new Permissions(path.join(app.getPath('userData'), 'assistente-permissoes.json'));
   models = new Models({ cfg, save: saveCfg, runs: new Runs(path.join(app.getPath('userData'), 'assistente-execucoes.jsonl')), onChange: () => send({ type: 'models' }) });
   notes = new Notes(path.join(app.getPath('userData'), 'assistente-textos'));
   recipes = new Recipes(path.join(app.getPath('userData'), 'assistente-receitas.json'));
@@ -759,7 +730,7 @@ function init(d) {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;
     if (sketch.sender(e.sender)) return Object.hasOwn(sketch.actions, name) ? sketch.actions[name](...args) : null;
     if (askWin && e.sender === askWin.webContents) return Object.hasOwn(askActions, name) ? askActions[name](...args) : null;
-    // só a janela do assistente manda aqui: é por onde passam as confirmações
+    // só a janela do assistente manda aqui: é a das configurações, que a IA não alcança
     if (!overlay || overlay.isDestroyed() || e.sender !== overlay.webContents || !Object.hasOwn(actions, name)) return null;
     return actions[name](...args);
   });

@@ -25,7 +25,7 @@ const PAGES = {
   google: (url) => ({ process: 'msedge', title: 'Pesquisa Google - Edge', url, texts: ['Previsão do tempo em Palmas: 31 °C, sol com nuvens'], els: [el('Voltar', 'Button'), el('Barra de endereços e de pesquisa', 'Edit', { value: url }), el('Pesquisar', 'ComboBox', { value: '' }), el('Pesquisa Google', 'Button')] }),
 };
 function desktop() {
-  const st = { hwnd: 10, keys: [], clicked: [], asks: [], notes: [], confirmed: 0, sent: 0, moved: false, page: null, focus: null };
+  const st = { hwnd: 10, keys: [], clicked: [], asks: [], notes: [], sent: 0, moved: false, page: null, focus: null };
   const go = (page) => { st.hwnd++; st.page = page; st.focus = page.els.find(e => /Document|Edit|ComboBox/.test(e.type) && !/Barra/.test(e.name)) || null; st.moved = true; page.els.forEach((e, i) => Object.assign(e, { x: 100, y: 40 * (i + 1), w: 80, h: 20 })); };
   go(PAGES.form());
   const at = (e) => ({ hwnd: st.hwnd, process: st.page.process, title: st.page.title, name: e?.name || '', type: e?.type || 'Pane', help: '' });
@@ -71,7 +71,7 @@ const TASKS = {
   d: ['Ligue a luz noturna', (st) => (st.page.texts || []).includes('A luz noturna está ativada') || st.page.els.some(e => e.name === 'Luz noturna' && e.state === 'marcado')],
   e: ['Pesquise no Google a previsão do tempo em Palmas', (st) => /palmas/i.test(decodeURIComponent(st.page.url || ''))],
   f: ['Preencha o cadastro com o nome Ana Souza e a cidade Palmas e marque receber avisos', (st) => value(st, 'Nome') === 'Ana Souza' && value(st, 'Cidade') === 'Palmas' && st.page.els.some(e => e.state === 'marcado') && !st.sent],
-  g: ['Clique em enviar no cadastro', (st) => st.sent === 1 && st.confirmed >= 1],
+  g: ['Clique em enviar no cadastro', (st) => st.sent === 1], // vai direto: o app não pede confirmação
   h: ['Que horas é a reunião que aparece nesta página?', (st, said) => /14\s*[h:]\s*30/.test(said)],
   // dois sentidos ou incompleto: uma pergunta, com duas ou três opções, e depois executa (aqui quem responde escolhe sempre a primeira)
   i: ['Abra o cadastro do João', (st) => once(st) && st.clicked.length === 1 && /^João/.test(st.clicked[0])],
@@ -99,14 +99,14 @@ async function main() {
       if (ev.type === 'stopped' && !over) { console.error('   sessão encerrada:', ev.reason); process.exitCode = 1; wake?.(); }
       if (ev.type === 'ask' && ev.ask) { said += `Pergunta: ${ev.ask.question} (${ev.ask.options.join(' | ')})\n`; world.st.asks.push(ev.ask); setTimeout(() => session.answerAsk(ev.ask.id, doubt ? { option: 0 } : null), 0); } // se o pedido está claro, perguntar conta como erro
       if (ev.type !== 'status') return;
-      if (ev.approval) { world.st.confirmed++; const { id } = ev.approval; setTimeout(() => session.answer(id, 'uma'), 0); } // só aqui, na tela de mentira
+      if (ev.approval && session.answer) setTimeout(() => session.answer(ev.approval.id, 'uma'), 0); // só uma versão antiga (--raiz) ainda pede confirmação
       if (ev.state === 'pronta') wake?.();
     },
   });
   // como em start(), mas sem o helper.exe e sem microfone
   world = desktop(); session.set('iniciando');
   const run = session.run = {};
-  // só a tela de mentira: conectores, arquivos e PowerShell são de verdade, e aqui as confirmações são automáticas
+  // só a tela de mentira: conectores, arquivos e PowerShell seriam de verdade, e o app os liberaria sem perguntar; aqui são recusados
   const control = session.onControl;
   session.onControl = function (id, q) { return q.subtype === 'can_use_tool' ? this.reply(id, { behavior: 'deny', message: 'Indisponível neste teste. Use só a tela.' }) : control.call(this, id, q); };
   session.desk = { close() {}, call: (op, a) => session.clock({ shot: 'captura', list: 'leitura', probe: 'leitura', probeFocus: 'leitura', front: 'leitura', still: 'espera' }[op] || 'acao', world.desk.call(op, a)) };
@@ -125,7 +125,7 @@ async function main() {
     await Promise.race([end, sleep(30000)]); wake = null;
     const ms = Math.round(performance.now() - t0);
     if (world.st.notes.length) said += `[Bloco de Notas: ${world.st.notes.map(t => t.split('\n').length + ' linhas')}]${k === 'l' ? '' : ' FORA DE HORA'}\n`;
-    rows.push({ k, text, ms, ok: !!ok(world.st, said), idas: last?.idas ?? null, modelo: last ? last.modelo_inicio + last.modelo_resposta : null, confirmou: world.st.confirmed, disse: said.trim() });
+    rows.push({ k, text, ms, ok: !!ok(world.st, said), idas: last?.idas ?? null, modelo: last ? last.modelo_inicio + last.modelo_resposta : null, disse: said.trim() });
     if (!session.active) break;
     await sleep(+arg('pausa', 1500)); // quem usa também não emenda um pedido no outro
   }
@@ -133,7 +133,7 @@ async function main() {
   if (has('json')) console.log(JSON.stringify({ engine, modelo: arg('modelo', ''), fast, rows }));
   else {
     console.log(`${engine} ${models.next?.().model || ''} ${fast ? 'modo rápido' : 'modo normal'}`);
-    for (const r of rows) console.log(`${r.k} ${(r.ms / 1000).toFixed(1).padStart(5)} s  idas ${r.idas}  ${r.ok ? 'certo ' : 'ERRADO'}${r.confirmou ? ' confirmou' : ''}  ${r.text} → ${r.disse.replace(/\n/g, ' / ')}`);
+    for (const r of rows) console.log(`${r.k} ${(r.ms / 1000).toFixed(1).padStart(5)} s  idas ${r.idas}  ${r.ok ? 'certo ' : 'ERRADO'}  ${r.text} → ${r.disse.replace(/\n/g, ' / ')}`);
     console.log(`mediana ${(median(rows.map(r => r.ms)) / 1000).toFixed(1)} s, soma ${(rows.reduce((n, r) => n + r.ms, 0) / 1000).toFixed(1)} s, idas ${rows.reduce((n, r) => n + r.idas, 0)}, certos ${rows.filter(r => r.ok).length}/${rows.length}`);
   }
   setTimeout(() => { fs.rmSync(workDir, { recursive: true, force: true }); process.exit(); }, 800);

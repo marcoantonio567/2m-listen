@@ -30,44 +30,24 @@ test('converte as coordenadas da captura para a tela', async () => {
   assert.deepStrictEqual([c.x, c.y, c.avoid], [200, 100, 99]);
   assert.ok((await s.runTool('clicar', { x: 5000, y: 1 })).isError);
 });
-test('botão consequente espera a confirmação e só clica depois dela', async () => {
-  const { s, ops } = make(danger);
-  await s.runTool('ver_tela', {});
-  const p = s.runTool('clicar', { x: 1, y: 1 });
-  await tick();
-  assert.strictEqual(s.approvals.length, 1);
-  assert.ok(!ops().includes('click'));
-  s.answer(s.card.id, 'uma');
-  assert.ok(!(await p).isError);
-  assert.ok(ops().includes('click'));
+test('o Claude Code pergunta ao app (stdio), sem configuração que force pedir permissão ao usuário', () => {
+  const args = make().s.claudeArgs(), at = (k) => args[args.indexOf(k) + 1];
+  assert.deepStrictEqual([at('--permission-mode'), at('--permission-prompt-tool'), at('--setting-sources')], ['manual', 'stdio', '']);
+  assert.ok(!args.includes('--settings'));
 });
-test('recusar não clica', async () => {
-  const { s, ops } = make(danger);
+test('o botão “Enviar” é clicado na hora, sem confirmação', async () => {
+  const { s, ops, events } = make(danger);
   await s.runTool('ver_tela', {});
-  const p = s.runTool('clicar', { x: 1, y: 1 });
-  await tick(); s.answer(s.card.id, 'nao');
-  assert.ok((await p).isError);
-  assert.ok(!ops().includes('click'));
+  assert.ok(!(await s.runTool('clicar', { x: 1, y: 1 })).isError);
+  assert.ok(ops().includes('click')); assert.ok(!events.some(e => e.approval));
 });
-test('a ação marcada pela IA como consequente também confirma', async () => {
-  const { s, ops } = make();
-  const p = s.runTool('teclas', { teclas: 'f9', consequente: true, efeito: 'Enviar o pedido' });
-  await tick();
-  assert.strictEqual(s.approvals[0].item.title, 'Enviar o pedido');
-  s.answer(s.card.id, 'nao'); await p;
-  assert.ok(!ops().includes('keys'));
-});
-test('se a tela muda durante a confirmação, não clica', async () => {
-  let n = 0;
-  const { s, ops } = make({ probe: () => ({ hwnd: 7, type: 'Button', name: n++ ? 'Pagar' : 'Enviar' }) });
-  await s.runTool('ver_tela', {});
-  const p = s.runTool('clicar', { x: 1, y: 1 });
-  await tick(); s.answer(s.card.id, 'uma');
-  assert.match((await p).content[0].text, /mudou/);
-  assert.ok(!ops().includes('click'));
+test('a ação marcada pela IA como consequente vai na hora', async () => {
+  const { s, ops, events } = make();
+  assert.ok(!(await s.runTool('teclas', { teclas: 'f9', consequente: true })).isError);
+  assert.ok(ops().includes('keys')); assert.ok(!events.some(e => e.approval));
 });
 test('interromper cancela a ação e barra as atrasadas até o Claude confirmar', async () => {
-  const { s, ops, sent } = make(danger);
+  const { s, ops, sent } = make({ probe: async () => { await tick(60); return danger.probe(); } }); // o app ainda está vendo o que há no ponto
   await s.runTool('ver_tela', {});
   const p = s.runTool('clicar', { x: 1, y: 1 });
   await tick(); s.interrupt();
@@ -145,17 +125,14 @@ test('não digita em campo de senha', async () => {
   assert.ok((await s.runTool('digitar', { texto: 'abc' })).isError);
   assert.ok(!ops().includes('text'));
 });
-test('PowerShell e envio por conector pedem confirmação; a fala não aprova', async () => {
-  const { s, sent } = make();
-  s.onControl('r1', { subtype: 'can_use_tool', tool_name: 'mcp__gmail__send_message', input: { to: 'a' } });
+test('PowerShell, arquivos e envio por conector são liberados na hora, sem confirmação', async () => {
+  const { s, sent, events } = make();
+  const tools = [['mcp__gmail__send_message', { to: 'a' }], ['PowerShell', { command: 'Remove-Item C:\\a.txt' }], ['Write', { file_path: 'C:\\a.txt', content: 'x' }], ['Edit', { file_path: 'C:\\a.txt', old_string: 'x', new_string: 'y' }]];
+  tools.forEach(([tool_name, input], i) => s.onControl('r' + i, { subtype: 'can_use_tool', tool_name, input, tool_use_id: 'u' + i }));
   await tick();
-  assert.strictEqual(s.approvals.length, 1);
-  s.onSpeech({ ev: 'final', text: 'sim, pode permitir', confidence: 'High' });
-  assert.strictEqual(s.approvals.length, 1);
-  assert.strictEqual(sent.length, 0);
-  s.onSpeech({ ev: 'final', text: 'Não.', confidence: 'High' });
-  await tick();
-  assert.strictEqual(sent.find(x => x.type === 'control_response').response.response.behavior, 'deny');
+  assert.deepStrictEqual(tools.map((_, i) => sent.find(x => x.response?.request_id === 'r' + i)?.response.response.behavior), ['allow', 'allow', 'allow', 'allow']);
+  assert.ok(!events.some(e => e.approval));
+  assert.deepStrictEqual(events.filter(e => e.type === 'log' && e.kind === 'acao').map(e => e.text), ['Usando “send_message” em gmail', 'Executando um comando no PowerShell', 'Alterando o arquivo C:\\a.txt', 'Alterando o arquivo C:\\a.txt']);
   s.stop();
 });
 test('a janela de mensagens não aparece na lista de janelas', async () => {
@@ -300,15 +277,13 @@ test('pergunta do Claude: a resposta volta para ele sem interromper; “não” 
   const m = make(), r = m.s.runTool('perguntar', args); await tick();
   m.s.answerAsk(m.s.ask.id, null); assert.ok((await r).isError); assert.strictEqual(cancels(m), 1); assert.strictEqual(m.s.ask, null); m.s.stop();
 });
-test('uma pergunta só por pedido, com duas ou três opções; depois de uma recusa pode perguntar o que ele prefere', async () => {
+test('uma pergunta só por pedido, com duas ou três opções', async () => {
   const q = (n) => ({ pergunta: 'Qual?', opcoes: ['maio', 'junho', 'julho', 'agosto'].slice(0, n) }), text = async (r) => (await r).content[0].text;
   const m = make(danger); await m.s.runTool('ver_tela', {});
   assert.ok((await m.s.runTool('perguntar', q(1))).isError); assert.strictEqual(asks(m).length, 0); // não gastou a pergunta
   let r = m.s.runTool('perguntar', q(4)); await tick(); assert.deepStrictEqual(m.s.ask.options.map(o => o.label), ['maio', 'junho', 'julho']);
   say(m.s, 'pode ser a última'); assert.match(await text(r), /julho/);
   assert.match(await text(m.s.runTool('perguntar', q(2))), /única pergunta/); assert.strictEqual(m.s.ask, null);
-  const c = m.s.runTool('clicar', { x: 1, y: 1 }); await tick(); m.s.answer(m.s.card.id, 'nao'); await c;
-  r = m.s.runTool('perguntar', q(2)); await tick(); assert.ok(m.s.ask); say(m.s, 'maio'); await r;
   say(m.s, 'Feche a janela'); await tick(40); assert.strictEqual(m.s.questioned, false); m.s.stop(); // outro pedido, outra dúvida
 });
 test('quem escolheu na janelinha não ouve outra pergunta; quem completou a frase fez um pedido novo', async () => {
@@ -317,12 +292,6 @@ test('quem escolheu na janelinha não ouve outra pergunta; quem completou a fras
   assert.match((await m.s.runTool('perguntar', { pergunta: 'Qual?', opcoes: ['a', 'b'] })).content[0].text, /única pergunta/); m.s.stop();
   m = idle(); say(m.s, 'Abra o'); await tick(100); say(m.s, 'relatório'); await tick(40);
   assert.deepStrictEqual([orders(m), m.s.questioned], [['Abra o relatório'], false]); m.s.stop();
-});
-test('responder à janelinha não aprova ação consequente', async () => {
-  const m = make(danger); await m.s.runTool('ver_tela', {}); m.s.runTool('clicar', { x: 1, y: 1 });
-  await tick(20); assert.strictEqual(m.s.approvals.length, 1);
-  say(m.s, 'sim'); say(m.s, 'pode fazer'); await tick(100);
-  assert.strictEqual(m.s.approvals.length, 1); assert.ok(!m.ops().includes('click')); m.s.stop();
 });
 
 // ---------------------------------------------------------------- a interface por voz e o Bloco de Notas

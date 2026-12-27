@@ -605,7 +605,7 @@ static class Desktop {
     return new Dict { { "cols", cols }, { "rows", rows }, { "cells", cells.ToString() } };
   }
 
-  // O que há no ponto (ou com o foco): é o que decide se a ação precisa de confirmação.
+  // O que há no ponto (ou com o foco): o que vai receber o clique ou o texto, e se é um campo de senha.
   // Com name/type, "match" diz se o controle esperado está mesmo ali (ele próprio ou o que o contém).
   // value: devolve também o valor do controle (até 20000 caracteres), para conferir o que foi digitado. Nunca o de um campo de senha.
   static Dict Probe(Func<AutomationElement> find, IntPtr hwnd, string name = "", string type = "", bool value = false) {

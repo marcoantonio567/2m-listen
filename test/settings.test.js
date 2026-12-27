@@ -72,7 +72,8 @@ test('os módulos pedidos existem, com a IA logo depois da conversa', () => {
 
 test('os lugares que o app pede (menu do ícone, voz) levam ao módulo certo', () => {
   assert.strictEqual(moduleOf('cmd-title'), 'acoes');
-  assert.strictEqual(moduleOf('cfg-title'), 'privacidade');
+  assert.strictEqual(moduleOf('ctx-title'), 'privacidade');
+  assert.strictEqual(moduleOf('cfg-title'), '', 'a lista de permissões liberadas não existe mais');
   assert.strictEqual(moduleOf('mdl-title'), 'ia');
   assert.strictEqual(moduleOf('geral'), 'geral');
   assert.strictEqual(moduleOf('nada'), '');

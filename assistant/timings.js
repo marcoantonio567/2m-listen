@@ -4,6 +4,7 @@ const path = require('path');
 
 const MAX_BYTES = 1024 * 1024;   // passou disso, fica só a metade mais nova
 const STAGES = ['modelo_inicio', 'modelo_resposta', 'espera', 'captura', 'leitura', 'acao', 'confirmacao'];
+// confirmacao: hoje só a espera pela resposta a uma pergunta da IA (perguntar); o nome ficou o mesmo para os registros antigos continuarem comparáveis
 
 // uma linha por registro; quando o arquivo passa do tamanho, a metade mais antiga sai
 function append(file, row, max) {
@@ -32,7 +33,7 @@ class Request {
   }
   sent() { this.ready = performance.now(); } // o app devolveu algo ao modelo: a próxima resposta conta a partir daqui
   // um passo (clicar, digitar, abrir…) começa e termina: dá o tempo até a primeira ação e os intervalos entre uma ação e a seguinte,
-  // que incluem o que houver no meio (conferir a tela, a ida ao modelo, uma confirmação)
+  // que incluem o que houver no meio (conferir a tela, a ida ao modelo, uma pergunta ao usuário)
   stepStart() {
     const now = performance.now();
     if (this.row.primeira_acao == null) this.row.primeira_acao = now - this.t0;

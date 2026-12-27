@@ -103,13 +103,6 @@ test('por voz: consulta, escolha com dúvida, janelinha e restaurar, sem nada ir
   h.s.onSpeech({ ev: 'final', text: 'restaure o modelo e o esforço padrão', confidence: 'High' }); await tick(40);
   assert.deepStrictEqual([m.cfg.codexModel, m.cfg.codexEffort, h.sent.length, h.s.state], ['', '', 0, 'pronta']);
 });
-test('com uma confirmação na tela, a consulta responde e a troca não passa', async (t) => {
-  const m = make(), h = session(t, m);
-  h.s.approve({ title: 'x' }); 
-  h.s.heardAll('qual modelo estou usando', 0); assert.match(h.reply(), /^Claude\./);
-  h.s.heardAll('use o esforço alto', 0); assert.strictEqual(m.cfg.codexEffort, '');
-  assert.strictEqual(h.s.approvals.length, 1);
-});
 test('no Claude, o modelo confirmado é o que vem na resposta; avisos do CLI não contam', async (t) => {
   const rows = [], m = make({ model: 'sonnet' }, { runs: { save: r => rows.push(r), list: () => [] } }), h = session(t, m);
   await h.s.say('um');

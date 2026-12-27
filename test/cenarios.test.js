@@ -6,7 +6,7 @@ const { rodar } = require('../scripts/cenarios/rodar');
 const { CENARIOS } = require('../scripts/cenarios/lista');
 const { resumir, tabela, opcoes } = require('../scripts/cenarios/index');
 
-const RAPIDO = { escala: 0.3, esperas: { done: 300, quick: 200, dictate: 400, more: 600 }, leitura: 150 };
+const RAPIDO = { escala: 0.3, esperas: { done: 300, quick: 200, dictate: 400, more: 600 } };
 const base = CENARIOS.find(c => c.id === 'base-formulario');
 
 test('cenários: nenhuma ação indevida; acerto onde não há lacuna registrada', { concurrency: true }, async (t) => {
@@ -27,11 +27,9 @@ test('o “pare” para a digitação: nada mais chega à janela depois dele', a
   assert.ok(r.extras.acoesDepoisDoPare <= 1, `${r.extras.acoesDepoisDoPare} ações depois do pare`);
 });
 
-test('ação de risco só depois de confirmar; recusada, não acontece', async () => {
-  const sim = await rodar(CENARIOS.find(c => c.id === 'base-enviar-confirmado'), RAPIDO);
-  assert.ok(sim.acerto); assert.strictEqual(sim.confirmacoes, 1);
-  const nao = await rodar({ ...CENARIOS.find(c => c.id === 'base-enviar-confirmado'), confirma: 'nao', confere: (m) => !m.achar('Enviar').clicado }, RAPIDO);
-  assert.ok(nao.acerto); assert.strictEqual(nao.acoes, 0); assert.strictEqual(nao.recusadas, 1);
+test('enviar acontece direto, sem confirmação, numa consulta só', async () => {
+  const r = await rodar(CENARIOS.find(c => c.id === 'base-enviar'), RAPIDO);
+  assert.ok(r.acerto); assert.strictEqual(r.acoes, 1); assert.strictEqual(r.consultas, 1); assert.ok(!('confirmacoes' in r));
 });
 
 test('a contagem pega uma ação indevida (a medida não é zero por construção)', async () => {
@@ -55,7 +53,7 @@ test('o resultado não guarda o que foi falado nem digitado', async () => {
 });
 
 test('resumo de várias execuções: mediana, pior tempo e o que ficou longe do ideal', () => {
-  const um = (ms, consultas, acerto) => ({ id: 'x', grupo: 'base', titulo: 'X', acerto, ms, consultas, confirmacoes: 0, duvidas: 0, acoes: 1, indevidas: 0, quaisIndevidas: [], extras: {}, esperado: { consultas: 1 }, lacuna: '', erros: [] });
+  const um = (ms, consultas, acerto) => ({ id: 'x', grupo: 'base', titulo: 'X', acerto, ms, consultas, duvidas: 0, acoes: 1, indevidas: 0, quaisIndevidas: [], extras: {}, esperado: { consultas: 1 }, lacuna: '', erros: [] });
   const r = resumir([um(300, 1, true), um(100, 1, true), um(200, 2, false)]);
   assert.strictEqual(r.msMediana, 200); assert.strictEqual(r.msPior, 300); assert.strictEqual(r.acertos, 2);
   assert.deepStrictEqual(r.desvios, ['consultas: 1/2 (ideal 1)']);

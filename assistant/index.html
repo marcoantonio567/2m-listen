@@ -18,14 +18,6 @@
     </header>
     <div id="update" role="status" hidden><span id="up-text"></span><button id="up-go" class="primary">Atualizar</button></div>
 
-    <div id="approval" role="alertdialog" aria-labelledby="ap-title" aria-describedby="ap-keys" tabindex="-1" hidden>
-      <small id="ap-title"></small>
-      <ul id="ap-list"></ul>
-      <p id="ap-later"></p>
-      <div class="row"><button id="ap-no">Recusar</button><button id="ap-always" title="Libera o que está indicado em cada item; dá para revogar em Privacidade e permissões">Permitir sempre</button><button id="ap-yes" class="primary">Permitir uma vez</button></div>
-      <small id="ap-keys"></small>
-    </div>
-
     <div id="main">
       <nav id="nav" aria-label="Módulos">
         <div id="tabs" role="tablist" aria-label="Módulos do 2M Listen" aria-orientation="vertical"></div>
@@ -39,7 +31,7 @@
             <div class="intro">
               <p>Fale o que você quer fazer em qualquer programa do computador.</p>
               <p>Durante a sessão, o microfone fica ligado e capturas da sua tela são enviadas ao <span class="ai">Claude</span>. A sua fala vira texto aqui mesmo, no computador, sem enviar o áudio.</p>
-              <p>Os nomes dos programas e das janelas abertas também são enviados, para ele entender os pedidos. As abas do navegador, só se você autorizar. Veja e mude isso em <b>Privacidade e permissões</b>.</p>
+              <p>Os nomes dos programas e das janelas abertas também são enviados, para ele entender os pedidos. As abas do navegador vão em todo pedido se você ligar essa opção, e quando um pedido precisar delas. Veja e mude isso em <b>Privacidade</b>.</p>
               <p>Nada fica fixo na tela: as respostas aparecem numa legenda que some sozinha. O 2M Listen fica no <b>ícone perto do relógio</b>; se ele não aparecer, abra a setinha <b>^</b> e arraste-o para fora.</p>
               <p><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> começa a ouvir. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>, um clique no ícone ou “abra as configurações do 2M Listen” traz esta janela.</p>
               <p>O assistente avisa com toques: <b>subindo</b>, pode falar; <b>um toque curto</b>, recebi o pedido; <b>descendo</b>, parei.</p>
@@ -77,7 +69,7 @@
 
           <h3 id="fast-title">Velocidade</h3>
           <label class="check"><input id="fast" type="checkbox" aria-describedby="fast-note"> <b>Modo rápido</b></label>
-          <p id="fast-note" class="note">Faz sozinho o que é simples (abrir um programa, volume), começa a pensar enquanto confere se você terminou de falar e mostra o resultado assim que os passos dão certo. No Codex, usa o modelo próprio para controlar o computador, se você não escolheu outro. As confirmações não mudam.</p>
+          <p id="fast-note" class="note">Faz sozinho o que é simples (abrir um programa, volume), começa a pensar enquanto confere se você terminou de falar e mostra o resultado assim que os passos dão certo. No Codex, usa o modelo próprio para controlar o computador, se você não escolheu outro.</p>
 
           <h3 id="diag-title">Modelo e esforço em uso</h3>
           <dl id="mdl-diag"></dl>
@@ -130,7 +122,7 @@
           <div class="row start"><button id="rec-clear" class="danger">Apagar receitas</button></div>
 
           <h3>Confirmações</h3>
-          <p>Excluir, pagar, comprar, enviar e outras ações de risco sempre pedem confirmação, mesmo com o modo rápido, um comando lembrado ou uma receita. O que você liberou com “Permitir sempre” está em <button class="link" data-go="privacidade" data-at="cfg-title">Privacidade e permissões</button>.</p>
+          <p>O 2M Listen não pede confirmação nem permissão: o que você pede é feito, inclusive clicar, digitar, apertar Enter, enviar, excluir, usar o PowerShell, arquivos e conectores. Para parar, diga “pare” ou use <b>Interromper</b>. As confirmações do Windows, dos sites e programas e das contas conectadas continuam aparecendo como sempre.</p>
         </section>
 
         <!-- Aparência e acessibilidade -->
@@ -140,14 +132,14 @@
 
           <h3>Tamanho do texto</h3>
           <fieldset class="picks row-picks" id="sizes" aria-describedby="sizes-note"><legend class="sr">Tamanho do texto</legend></fieldset>
-          <p id="sizes-note" class="note">Vale nesta janela e no cartão de confirmação; dá para ver antes de salvar. A legenda e as perguntas continuam do tamanho de sempre.</p>
+          <p id="sizes-note" class="note">Vale nesta janela; dá para ver antes de salvar. A legenda e as perguntas continuam do tamanho de sempre.</p>
 
           <h3>Pelo teclado</h3>
           <dl>
             <dt>Tab e Shift+Tab</dt><dd>passam pelos controles</dd>
             <dt>Setas, Home e End</dt><dd>na lista de módulos, trocam de módulo</dd>
             <dt>Ctrl+S</dt><dd>salva as alterações</dd>
-            <dt>Esc</dt><dd>fecha a janela (se houver alterações, pergunta antes); na confirmação, recusa</dd>
+            <dt>Esc</dt><dd>fecha a janela (se houver alterações, pergunta antes)</dd>
             <dt>Ctrl+Alt+O</dt><dd>abre e fecha esta janela, de qualquer programa</dd>
           </dl>
 
@@ -155,10 +147,10 @@
           <p>A janela segue o <b>alto contraste</b> e a opção de <b>mostrar animações</b> do Windows. A seta do assistente acompanha o <b>tamanho do ponteiro</b> das configurações do Windows. A janela pode ser redimensionada pelas bordas e lembra o tamanho e o lugar.</p>
         </section>
 
-        <!-- Privacidade e permissões -->
+        <!-- Privacidade -->
         <section id="view-privacidade" class="view" role="tabpanel" aria-labelledby="tab-privacidade" hidden>
-          <h2>Privacidade e permissões</h2>
-          <p class="lead">O que vai para a IA e o que o assistente faz sem perguntar.</p>
+          <h2>Privacidade</h2>
+          <p class="lead">O que vai para a IA e o que fica guardado neste computador.</p>
 
           <h3>O que é enviado</h3>
           <p>Durante a sessão vão para a IA escolhida os seus pedidos, as capturas da tela e o que está visível na janela em uso (menos campos de senha). O áudio fica neste computador. Esta janela, a legenda e as perguntas não aparecem nas capturas.</p>
@@ -167,16 +159,11 @@
           <label class="check"><input id="ctx" type="checkbox" aria-describedby="ctx-note"> <b>Janelas e programas abertos</b></label>
           <p id="ctx-note" class="note">Vão para a IA junto com os pedidos, durante a sessão, para ela entender “volte para a planilha”. São só o nome do programa e o título da janela, sem e-mails nem números compridos; de cofres de senhas, só o nome.</p>
           <label class="check"><input id="ctx-tabs" type="checkbox" aria-describedby="tabs-note"> <b>Abas dos navegadores</b></label>
-          <p id="tabs-note" class="note">Os títulos das abas e o endereço da que está à frente em cada janela (o das outras, o navegador não informa). Janelas anônimas, páginas de banco, saúde, login e senha, e o que vem depois de “?” no endereço ficam de fora desta lista; a janela em uso continua sendo lida como sempre. Sem esta autorização, o app nem olha as abas; se um pedido precisar delas, ele pergunta. Só vale com “Janelas e programas abertos” ligado.</p>
+          <p id="tabs-note" class="note">Os títulos das abas e o endereço da que está à frente em cada janela (o das outras, o navegador não informa). Janelas anônimas, páginas de banco, saúde, login e senha, e o que vem depois de “?” no endereço ficam de fora desta lista; a janela em uso continua sendo lida como sempre. Desligado, elas não vão junto com cada pedido; se um pedido precisar delas, a IA as lê sem perguntar. Só vale com “Janelas e programas abertos” ligado.</p>
           <details id="ctx-sent"><summary>O que foi enviado nesta sessão</summary><pre id="ctx-text"></pre></details>
 
-          <h3 id="cfg-title">Permissões liberadas</h3>
-          <p id="cfg-note"></p>
-          <ul id="cfg-list" class="items" aria-labelledby="cfg-title"></ul>
-          <div class="row start"><button id="cfg-all" class="danger">Revogar todas</button></div>
-
           <h3>Dados guardados neste computador</h3>
-          <p>Ficam na pasta do app, no seu usuário do Windows: as configurações, as permissões liberadas, os comandos lembrados e as receitas, o registro de execuções, os tempos de cada etapa (só durações), os textos levados ao Bloco de Notas e o modelo de voz.</p>
+          <p>Ficam na pasta do app, no seu usuário do Windows: as configurações, os comandos lembrados e as receitas, o registro de execuções, os tempos de cada etapa (só durações), os textos levados ao Bloco de Notas e o modelo de voz.</p>
           <p id="data-path" class="note mono"></p>
           <div class="row start"><button id="data-open">Abrir a pasta de dados</button><button id="win-mic-2">Privacidade do microfone no Windows</button></div>
         </section>
@@ -226,7 +213,6 @@
     </footer>
   </section>
   <script src="cues.js"></script>
-  <script src="approve-keys.js"></script>
   <script src="settings.js"></script>
   <script src="ui.js"></script>
 </body>

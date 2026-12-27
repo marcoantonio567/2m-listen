@@ -90,13 +90,12 @@ fieldset.picks legend { padding: 0; margin-bottom: .35rem; font-weight: 600; fon
 .row-picks { flex-direction: row !important; flex-wrap: wrap; }
 .row-picks .pick { align-items: center; }
 
-/* listas: comandos, permissões, execuções */
+/* listas: comandos, execuções */
 ul.items { margin: .4rem 0 0; padding: 0; list-style: none; }
 ul.items li { display: flex; align-items: flex-start; gap: .6rem; padding: .6rem 0; border-top: 1px solid var(--line); }
 ul.items li:last-child { border-bottom: 1px solid var(--line); }
 ul.items li div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 ul.items li small { display: block; color: var(--muted); }
-ul.items li small.risk { color: var(--danger); }
 ul.items li .side { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; }
 ul.items li.edit { display: block; }
 ul.items li.edit label { display: block; margin-bottom: .6rem; color: var(--muted); font-size: .95rem; }
@@ -124,7 +123,6 @@ body.mic #vu { display: block; }
 /* salvar e cancelar: só nos módulos de configurações, ou quando há algo por salvar */
 #savebar { flex: none; display: none; padding: .55rem .9rem; border-top: 1px solid var(--line); background: var(--panel-2); }
 body.settings #savebar, body.dirty #savebar, body.leaving #savebar { display: block; }
-body.asking:not(.leaving) #savebar { display: none; } /* com uma confirmação na tela, o espaço é dela */
 #savebar .row { margin: 0; align-items: center; }
 #dirty { flex: 1 1 12rem; color: var(--muted); font-size: .93rem; }
 body.dirty #dirty { color: var(--work); }
@@ -166,33 +164,10 @@ body:not([data-state=parada]) :is(#btn-start, #using) { display: none; }
   ul.items li .side { flex: 1 1 100%; justify-content: flex-start; }
 }
 
-/* ---------------------------------------------------------------- a confirmação */
-/* a lista encolhe e rola; os botões da confirmação e o Interromper ficam sempre à vista. Ela não encolhe: faltando espaço, os módulos é que somem */
-#approval { flex: 0 0 auto; max-height: 75%; min-height: 0; display: flex; flex-direction: column; margin: .6rem .9rem; padding: .75rem; border: 2px solid var(--work); border-radius: 8px; background: var(--panel-2); user-select: text; }
-#approval:focus { outline: none; }
-#approval.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-#approval #ap-keys { margin-top: .6rem; color: var(--muted); font-size: .9rem; text-align: right; }
-#approval small { display: block; color: var(--work); }
-#approval > :not(ul) { flex: none; }
-#approval ul { flex: 0 1 auto; min-height: 4.4rem; overflow-y: auto; margin: .3rem 0 0; padding: 0; list-style: none; }
-#approval li + li { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); }
-#approval li b { display: block; overflow-wrap: anywhere; }
-#approval li span { display: block; margin-top: .2rem; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
-#approval li span.risk { color: var(--danger); }
-#approval p { max-height: 4rem; overflow-y: auto; margin: .6rem 0 0; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
-#approval p:empty { display: none; }
-#approval pre { max-height: 6.6rem; overflow: auto; margin: .45rem 0 0; font: .9rem/1.4 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-#approval pre:empty { display: none; }
-/* só a confirmação, sem o painel: a janela fica do tamanho do cartão; se não couber, a lista rola */
-body.card #panel { inset: 0 auto auto 0; width: 34rem; max-height: 100vh; border: 0; }
-body.card #panel > :not(#approval) { display: none !important; }
-body.card #approval { max-height: none; margin: 0; padding: 1rem; border-radius: 0; background: var(--panel); font-size: 1.07rem; }
-body.card.measure #panel { max-height: none; }
-
 /* ---------------------------------------------------------------- do Windows: alto contraste e animações */
 @media (forced-colors: active) {
   #panel, #head, #nav, #savebar, #controls, .pick, button { border-color: CanvasText; }
-  #tabs [role=tab][aria-selected=true], .pick:has(input:checked), #approval.active { outline: 2px solid Highlight; }
+  #tabs [role=tab][aria-selected=true], .pick:has(input:checked) { outline: 2px solid Highlight; }
   .dot, #tabs .badge { forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) {

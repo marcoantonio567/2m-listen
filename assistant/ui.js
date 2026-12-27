@@ -1,11 +1,11 @@
-// A janela do 2M Listen: a conversa e as configurações em módulos (settings.js), os controles da sessão sempre à vista e a confirmação.
-// As preferências ficam num rascunho até Salvar; o que é ação (revogar, esquecer, apagar) vale na hora, com um segundo clique quando apaga tudo.
+// A janela do 2M Listen: a conversa e as configurações em módulos (settings.js) e os controles da sessão sempre à vista.
+// As preferências ficam num rascunho até Salvar; o que é ação (esquecer, apagar) vale na hora, com um segundo clique quando apaga tudo.
 const $ = (id) => document.getElementById(id);
 const act = (name, ...args) => window.assistant.do(name, ...args);
 const LABEL = { parada: 'Assistente parado', iniciando: 'Iniciando…', pronta: 'Sessão ativa', trabalhando: 'Controlando o computador' };
 const ENGINE_NAME = { claude: 'Claude', codex: 'Codex' };
 
-let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, sounds = true, approval = null, asking = false;
+let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, sounds = true, asking = false;
 let claudeModels = [], keys = [];
 
 // ------------------------------------------------------------ registro
@@ -48,7 +48,7 @@ function showEngine(engine) {
 // ------------------------------------------------------------ estado
 function render() {
   document.body.dataset.state = state;
-  $('status').textContent = approval ? 'Aguardando sua confirmação' : asking ? 'Aguardando sua resposta' : state === 'pronta' ? (mic ? micNote || (hearing ? 'Ouvindo você…' : 'Ouvindo: pode falar') : 'Sessão ativa, microfone desligado') : LABEL[state];
+  $('status').textContent = asking ? 'Aguardando sua resposta' : state === 'pronta' ? (mic ? micNote || (hearing ? 'Ouvindo você…' : 'Ouvindo: pode falar') : 'Sessão ativa, microfone desligado') : LABEL[state];
   document.body.classList.toggle('mic', mic);
   $('btn-mic').classList.toggle('on', mic);
   $('btn-mic').setAttribute('aria-pressed', mic);
@@ -72,48 +72,6 @@ function showUpdate() {
   $('about-go').disabled = busy || !!update.updating;
   $('about-update').textContent = update.version ? $('up-text').textContent : 'Nenhuma versão nova encontrada. O app confere ao abrir e a cada 30 minutos.';
 }
-function showApproval(a) {
-  if (a?.id === approval?.id) return;
-  approval = a;
-  $('approval').hidden = !a;
-  document.body.classList.toggle('asking', !!a);
-  if (!a) return;
-  const n = a.items.length, risk = a.items.filter(i => !i.always).length;
-  $('ap-title').textContent = n > 1 ? `Confirme ${n} ações antes de continuar${risk ? ` (${risk} de risco)` : ''}` : 'Confirme antes de continuar';
-  $('ap-list').replaceChildren(...a.items.map(({ title, detail, always }) => {
-    const li = document.createElement('li'), b = document.createElement('b'), pre = document.createElement('pre'), span = document.createElement('span');
-    b.textContent = title; pre.textContent = detail;
-    span.textContent = always ? 'Permitir sempre libera: ' + always : 'Ação de risco: sempre pede confirmação';
-    span.classList.toggle('risk', !always);
-    li.append(b, pre, span);
-    return li;
-  }));
-  $('ap-later').textContent = a.later.length ? 'Ainda vão pedir confirmação na hora: ' + a.later.join('; ') : '';
-  $('ap-yes').textContent = n > 1 ? `Permitir tudo (${n})` : 'Permitir uma vez';
-  $('ap-always').hidden = !a.items.some(i => i.always);
-  // evita aceitar sem querer um clique que já estava a caminho
-  $('ap-yes').disabled = $('ap-always').disabled = true;
-  setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
-  showKeys();
-}
-// O cartão da confirmação, sozinho na tela: diz ao app o tamanho de que precisa
-function measure() {
-  if (!document.body.classList.contains('card') || !approval) return;
-  document.body.classList.add('measure');
-  const r = $('panel').getBoundingClientRect();
-  document.body.classList.remove('measure');
-  act('size', r.width, r.height);
-}
-// Enter e Esc só respondem com a confirmação ativa (approve-keys.js). Ela não toma o foco ao aparecer: o usuário clica nela ou no ícone.
-// Ctrl+Alt+O permite de qualquer programa (evento “allow”).
-const inCard = () => document.hasFocus() && $('approval').contains(document.activeElement);
-const cardButton = () => document.activeElement.closest('button');
-function showKeys() {
-  const on = !!approval && inCard();
-  $('approval').classList.toggle('active', on);
-  $('ap-keys').textContent = `Ctrl+Alt+O: ${$('ap-yes').textContent}` + (on ? ` · Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : '');
-}
-
 // ------------------------------------------------------------ módulos (settings.js)
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
 const when = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -137,7 +95,7 @@ new ResizeObserver(() => $('tabs').setAttribute('aria-orientation', getComputedS
 const LOADERS = {
   ia: () => Promise.all([loadModels(), loadAgents()]),
   acoes: () => Promise.all([loadCommands(), loadAbout()]),
-  privacidade: () => Promise.all([loadConfig(), loadContext(), loadAbout()]),
+  privacidade: () => Promise.all([loadContext(), loadAbout()]),
   geral: () => loadAbout(),
 };
 // at: o id de um título para onde rolar; focus: levar o teclado à aba
@@ -170,7 +128,6 @@ function change(key, v) {
 }
 function applyScale() {
   document.documentElement.style.setProperty('--scale', String((draft.value('textSize') || 100) / 100)); // dá para ver antes de salvar
-  measure();
 }
 // Rádios de verdade: as setas escolhem dentro do grupo e o leitor de tela diz qual está marcado. Redesenha sem perder o foco do teclado.
 function radios(box, name, list, pick) {
@@ -281,23 +238,10 @@ async function refreshModels() {
   $('mdl-refresh').disabled = false;
 }
 
-// ------------------------------------------------------------ Privacidade e permissões
+// ------------------------------------------------------------ Privacidade
 async function loadContext() {
   const c = await act('context');
   $('ctx-text').textContent = c.sent || 'Nada ainda.';
-}
-async function loadConfig() {
-  const list = await act('permissions');
-  $('cfg-note').textContent = list.length ? 'O assistente faz isto sem perguntar. Excluir, pagar, comprar, enviar e outras ações de risco sempre pedem confirmação. Revogar vale na hora.' : 'Nada foi liberado. Quando escolher “Permitir sempre” numa confirmação, aparece aqui.';
-  $('cfg-all').hidden = !list.length;
-  $('cfg-list').replaceChildren(...list.map(({ key, label, em }) => {
-    const li = el('li'), text = el('div', label), b = el('button', 'Revogar');
-    text.append(el('small', em ? 'Liberado em ' + new Date(em).toLocaleDateString('pt-BR') : ''));
-    b.setAttribute('aria-label', 'Revogar: ' + label);
-    b.onclick = async () => { await act('revoke', key); loadConfig(); loadSettings(); };
-    li.append(text, b);
-    return li;
-  }));
 }
 let about = null;
 async function loadAbout() {
@@ -305,8 +249,8 @@ async function loadAbout() {
   $('about').replaceChildren(el('dt', 'Em uso'), el('dd', `${about.version} (${about.packaged ? 'instalada' : 'aberta pela pasta do projeto'})`));
   $('data-path').textContent = about.data;
   $('rec-note').textContent = about.recipes
-    ? `${about.recipes} ${about.recipes > 1 ? 'receitas guardadas' : 'receita guardada'}: tarefas que já deram certo e são repetidas sem consultar a IA quando você faz o mesmo pedido, com as mesmas confirmações.`
-    : 'Nenhuma. Tarefas que dão certo podem virar receitas: o mesmo pedido é repetido sem consultar a IA, com as mesmas confirmações.';
+    ? `${about.recipes} ${about.recipes > 1 ? 'receitas guardadas' : 'receita guardada'}: tarefas que já deram certo e são repetidas sem consultar a IA quando você faz o mesmo pedido.`
+    : 'Nenhuma. Tarefas que dão certo podem virar receitas: o mesmo pedido é repetido sem consultar a IA.';
   $('rec-clear').disabled = !about.recipes;
   showUpdate();
 }
@@ -317,7 +261,7 @@ async function loadCommands(edit = editing) {
   editing = edit;
   const list = await act('commands');
   if (!list.some(c => c.id === editing)) editing = '';
-  $('cmd-note').textContent = list.length ? 'Ficam só neste computador, no seu usuário do Windows. São lembranças, não autorizações: ação de risco pede confirmação toda vez.' : 'Nenhum. Depois de uma tarefa que deu certo, diga “lembre deste comando”.';
+  $('cmd-note').textContent = list.length ? 'Ficam só neste computador, no seu usuário do Windows.' : 'Nenhum. Depois de uma tarefa que deu certo, diga “lembre deste comando”.';
   $('cmd-all').hidden = !list.length;
   $('cmd-list').replaceChildren(...list.map((c, i) => (c.id === editing ? commandForm(c) : commandItem(c, i))));
   if (editing) $('cmd-list').querySelector('.edit').scrollIntoView({ block: 'nearest' });
@@ -328,7 +272,6 @@ function commandItem(c, i) {
   if (c.resumo) text.append(el('small', 'Da outra vez: ' + c.resumo));
   if (c.contexto) text.append(el('small', 'Vale no programa: ' + c.contexto));
   if (c.faltou.length) text.append(el('small', 'Não guardado: ' + c.faltou.join(', ')));
-  if (c.risco) text.append(el('small', 'Tem ação de risco: sempre pede confirmação', 'risk'));
   edit.setAttribute('aria-label', 'Editar: ' + c.frase); forget.setAttribute('aria-label', 'Esquecer: ' + c.frase);
   edit.onclick = () => loadCommands(c.id);
   forget.onclick = async () => tell(await act('forgetCommand', c.id));
@@ -373,14 +316,11 @@ function sure(b, again, fn) {
     await fn();
   };
 }
-function setMode(card) { document.body.classList.toggle('card', !!card); measure(); }
 
 // ------------------------------------------------------------ o que vem do app
 window.assistant.onEvent((ev) => {
-  if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); setMode(ev.card); }
-  else if (ev.type === 'open') { setMode(ev.card); if (!ev.open) { document.activeElement?.blur(); showLeaving(false); } }
-  else if (ev.type === 'allow') { if (approval?.id === ev.id) $('ap-yes').click(); } // desligado nos primeiros 700 ms: aí o toque não era para este pedido
-  else if (ev.type === 'focusApproval') { if (approval) $('approval').focus({ preventScroll: true }); }
+  if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; render(); }
+  else if (ev.type === 'open') { if (!ev.open) { document.activeElement?.blur(); showLeaving(false); } }
   else if (ev.type === 'update') { update = ev; showUpdate(); }
   else if (ev.type === 'config') {
     // on: configurações (o último módulo usado, ou o do lugar pedido); sem on, a conversa. command: editar um comando lembrado.
@@ -394,7 +334,6 @@ window.assistant.onEvent((ev) => {
   else if (ev.type === 'commands') { if (current === 'acoes' && !editing) loadCommands(); }
   else if (ev.type === 'engine') { showEngine(ev.engine); loadSettings(); }
   else if (ev.type === 'models') { loadSettings(); loadModels(); }
-  else if (ev.type === 'permissions') { loadSettings(); if (current === 'privacidade') { loadConfig(); loadContext(); } }
   else if (ev.type === 'log') add(ev.kind, ev.text);
   else if (ev.type === 'reply') add('resposta', ev.text);
   else if (ev.type === 'partial') $('partial').textContent = ev.text;
@@ -444,31 +383,6 @@ $('text').addEventListener('keydown', (e) => {
   e.target.blur();
 });
 
-// ------------------------------------------------------------ confirmação
-// com a confirmação ativa, o foco volta ao programa em uso antes de a tarefa seguir
-for (const [id, choice] of [['ap-yes', 'uma'], ['ap-always', 'sempre'], ['ap-no', 'nao']]) $(id).onclick = () => {
-  if (!approval) return;
-  const focused = inCard();
-  if (focused) document.activeElement.blur(); // cada ativação vale para uma resposta só
-  act('approve', approval.id, choice, focused);
-};
-$('approval').addEventListener('pointerdown', async (e) => {
-  if (e.button !== 0 || e.target.closest('button')) return;
-  await act('focusApproval');
-  if (approval) $('approval').focus({ preventScroll: true });
-});
-document.addEventListener('keydown', (e) => {
-  const active = !!approval && inCard();
-  const does = approveKey(e, { active, button: active && !!cardButton(), ready: !$('ap-yes').disabled });
-  if (!does) return;
-  e.preventDefault();
-  if (does !== 'ignorar') $(does === 'permitir' ? 'ap-yes' : 'ap-no').click();
-}, true);
-// saiu para outra janela: ao voltar, é preciso ativar de novo
-window.addEventListener('blur', () => { if ($('approval').contains(document.activeElement)) document.activeElement.blur(); showKeys(); });
-for (const type of ['focusin', 'focusout']) document.addEventListener(type, () => setTimeout(showKeys));
-window.addEventListener('focus', showKeys);
-
 // ------------------------------------------------------------ configurações
 for (const [id, key] of checks) $(id).onchange = (e) => change(key, e.target.checked);
 $('save').onclick = () => save();
@@ -488,11 +402,10 @@ $('data-open').onclick = async () => tell(await act('openData'));
 sure($('runs-clear'), 'Clique de novo para limpar o registro', async () => tell(await act('clearRuns')));
 sure($('cmd-all'), 'Clique de novo para esquecer todos', async () => { editing = ''; tell(await act('forgetCommands')); loadCommands(''); });
 sure($('rec-clear'), 'Clique de novo para apagar as receitas', async () => { tell(await act('forgetRecipes')); loadAbout(); });
-sure($('cfg-all'), 'Clique de novo para revogar todas', async () => { await act('revokeAll'); loadConfig(); loadSettings(); tell({ ok: true, text: 'Todas as permissões foram revogadas.' }); });
 sure($('quit'), 'Clique de novo para fechar o 2M Listen', () => act('quit'));
 for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go, { at: b.dataset.at });
 
-// Esc: na confirmação ativa ela recusa (acima); editando um comando, cancela a edição; com a pergunta de sair na tela, volta a editar; senão, fecha.
+// Esc: editando um comando, cancela a edição; com a pergunta de sair na tela, volta a editar; senão, fecha.
 // Ctrl+S salva.
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest?.('.edit')) {
@@ -508,8 +421,6 @@ act('ready').then((r) => {
   state = r.state; mic = !!r.status.mic; update = r.update; sounds = r.cfg.sounds; showEngine(r.cfg.engine);
   claudeModels = r.claudeModels || []; keys = r.keys;
   draft.sync(r.settings); renderDraft();
-  if (r.status.approval) showApproval(r.status.approval);
-  setMode(r.card);
   $('keys').replaceChildren(...keys.flatMap(([key, what, ok]) => [el('dt', key), el('dd', ok ? what : 'em uso por outro programa', ok ? '' : 'changed')]));
   render(); loadModels();
 });

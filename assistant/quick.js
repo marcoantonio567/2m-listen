@@ -1,6 +1,6 @@
 // Pedidos tão simples que o app faz sozinho, sem consultar a IA (modo rápido): abrir um programa pelo nome, volume, trocar de música.
 // Só a frase inteira vale: “abra o Word e escreva…” é tarefa para a IA. Testado em test/quick.test.js.
-// Os passos passam por session.js como os de uma receita, com as mesmas confirmações; se algum não der certo, a IA assume.
+// Os passos passam por session.js como os de uma receita; se algum não der certo, a IA assume.
 const { norm, LEADING } = require('./phrase');
 const { isRisky } = require('./gate');
 

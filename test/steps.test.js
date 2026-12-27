@@ -76,26 +76,25 @@ test('vários passos numa resposta só, com a tela conferida no fim', async () =
   assert.match(r.content.at(-1).text, /"Nome" = "Ana"/);
   s.stop();
 });
-test('dentro da sequência, botão consequente continua esperando a confirmação', async () => {
-  const { s, claude, ops } = make();
+test('dentro da sequência, “Enviar” e o passo seguinte são clicados sem esperar confirmação', async () => {
+  const { s, claude, ops, st, events } = make();
   await s.say('envie');
-  const p = claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 4 });
-  await until(() => s.approvals.length);
-  assert.strictEqual(ops().filter(o => o === 'click').length, 1);
-  s.answer(s.card.id, 'nao');
-  assert.match((await p).content[0].text, /Passo 2 .*recusou[\s\S]*não foram executados/);
-  assert.strictEqual(ops().filter(o => o === 'click').length, 1); // nem o “Enviar” nem o passo seguinte
+  const r = await claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 4 });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.strictEqual(ops().filter(o => o === 'click').length, 3); // o campo, “Enviar” e “Próximo”
+  assert.strictEqual(st.els[0].value, 'Ana'); assert.ok(!events.some(e => e.approval));
   s.stop();
 });
-test('passo marcado como consequente confirma também em abrir e digitar', async () => {
-  for (const passo of [{ acao: 'abrir', nome: 'x' }, { acao: 'digitar', alvo: 1, texto: 'a' }]) {
-    const { s, claude, st } = make();
+test('passo consequente em abrir, digitar com quebra de linha e Ctrl+Enter: vai direto, e a tela é conferida depois', async () => {
+  for (const passo of [{ acao: 'abrir', nome: 'x' }, { acao: 'digitar', alvo: 1, texto: 'a\nb' }, { acao: 'teclas', teclas: 'ctrl+enter' }]) {
+    const { s, claude, st, ops, events } = make();
     await s.say('faça isso');
-    const p = claude.act({ ...passo, consequente: true, efeito: 'Algo importante' });
-    await until(() => s.approvals.length);
-    assert.strictEqual(s.approvals[0].item.title, 'Algo importante');
-    s.answer(s.card.id, 'nao'); await p;
-    assert.strictEqual(st.hwnd, 7); assert.strictEqual(st.els[0].value, '');
+    const r = await claude.act({ ...passo, consequente: true });
+    assert.ok(!r.isError, r.content[0].text); assert.ok(!events.some(e => e.approval));
+    if (passo.acao === 'abrir') assert.strictEqual(st.hwnd, 8);
+    if (passo.acao === 'digitar') assert.strictEqual(st.els[0].value, 'a\nb');
+    if (passo.acao === 'teclas') assert.ok(ops().includes('keys'), 'Ctrl+Enter apertado');
+    assert.strictEqual(s.risked, true);
     s.stop();
   }
 });
@@ -164,16 +163,12 @@ test('já está ligado: a receita não desliga, o Claude assume sabendo o que fo
   assert.strictEqual(recipes.list.length, 0);
   m.s.stop();
 });
-test('a receita pede as mesmas confirmações', async () => {
+test('a receita clica em “Enviar” direto, sem confirmação e sem a IA', async () => {
   const recipes = new Shelf(), m = make({ recipes });
   recipes.save('envie o cadastro', [{ acao: 'clicar', alvo: { nome: 'Enviar', tipo: 'Button', processo: 'app' } }]);
-  const p = m.s.say('envie o cadastro');
-  await until(() => m.s.approvals.length);
-  assert.ok(!m.ops().includes('click'));
-  m.s.interrupt(); await p;
-  assert.ok(!m.ops().includes('click'));
-  assert.strictEqual(m.s.state, 'pronta');
-  assert.strictEqual(m.sent.length, 0); // nada estava no Claude para interromper
+  await m.s.say('envie o cadastro');
+  assert.ok(m.ops().includes('click')); assert.ok(!m.events.some(e => e.approval));
+  assert.strictEqual(m.sent.length, 0); // nada foi para o Claude
   m.s.stop();
 });
 test('não vira receita: conector usado, erro no caminho, pergunta no fim ou coordenadas', async () => {

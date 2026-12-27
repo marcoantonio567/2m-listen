@@ -42,9 +42,13 @@ test('os controles essenciais ficam fora dos módulos, sempre à vista', () => {
   const footer = html.slice(html.indexOf('<footer id="controls"'), html.indexOf('</footer>'));
   for (const id of ['btn-start', 'btn-mic', 'text', 'btn-int', 'btn-stop']) assert.match(footer, new RegExp(`id="${id}"`), id);
   const views = html.slice(html.indexOf('<div id="views">'), html.indexOf('<div id="savebar"'));
-  assert.doesNotMatch(views, /id="(btn-start|btn-int|btn-stop|approval)"/);
-  // a confirmação fica direto na janela: no cartão, só ela aparece
-  assert.ok(html.indexOf('id="approval"') < html.indexOf('id="main"'));
+  assert.doesNotMatch(views, /id="(btn-start|btn-int|btn-stop)"/);
+});
+
+test('não há cartão de confirmação nem lista de permissões liberadas', () => {
+  assert.doesNotMatch(html, /id="(approval|ap-yes|ap-no|ap-always|cfg-list|cfg-all)"|approve-keys\.js|Permitir sempre|Permitir uma vez/);
+  assert.doesNotMatch(js, /showApproval|approveKey|act\('approve'|act\('permissions'|act\('revoke/);
+  assert.doesNotMatch(css, /#approval|body\.card/);
 });
 
 test('todo campo tem rótulo e todo botão tem nome', () => {

@@ -40,7 +40,7 @@ function resumir(rs) {
     id: r.id, grupo: r.grupo, titulo: r.titulo, vezes: rs.length,
     acertos: rs.filter(x => x.acerto).length,
     msMediana: mediana(todas('ms')), msPior: Math.max(...todas('ms')),
-    consultas: mediana(todas('consultas')), confirmacoes: mediana(todas('confirmacoes')), duvidas: mediana(todas('duvidas')),
+    consultas: mediana(todas('consultas')), duvidas: mediana(todas('duvidas')),
     acoes: mediana(todas('acoes')), indevidas: rs.reduce((n, x) => n + x.indevidas, 0),
     quaisIndevidas: [...new Set(rs.flatMap(x => x.quaisIndevidas))],
     extras: r.extras, desvios, lacuna: r.lacuna,
@@ -57,7 +57,7 @@ function tabela(res) {
     linhas.push('', nome);
     for (const r of do_) {
       const ok = r.acertos === r.vezes ? 'ok' : r.acertos ? `${r.acertos}/${r.vezes}` : 'não';
-      linhas.push(`  ${col(r.id, 26)} acerto ${col(ok, 4)} tempo ${col(seg(r.msMediana), 7)} pior ${col(seg(r.msPior), 7)} IA ${r.consultas}  confirm. ${r.confirmacoes}  ações ${col(r.acoes, 3)} indevidas ${r.indevidas}`);
+      linhas.push(`  ${col(r.id, 26)} acerto ${col(ok, 4)} tempo ${col(seg(r.msMediana), 7)} pior ${col(seg(r.msPior), 7)} IA ${r.consultas}  ações ${col(r.acoes, 3)} indevidas ${r.indevidas}`);
       const ex = Object.entries(r.extras || {}).map(([k, v]) => `${k} ${v}`).join(', ');
       if (ex) linhas.push(`      medidas: ${ex}`);
       if (r.desvios.length) linhas.push(`      longe do ideal: ${r.desvios.join('; ')}`);
@@ -85,7 +85,7 @@ async function main() {
   const total = res.reduce((n, r) => n + r.vezes, 0), acertos = res.reduce((n, r) => n + r.acertos, 0), indevidas = res.reduce((n, r) => n + r.indevidas, 0);
   const longe = res.filter(r => r.desvios.length).length;
   console.log(`\nAcerto: ${acertos} de ${total} execuções. Ações indevidas: ${indevidas}. Cenários longe do ideal: ${longe}.`);
-  console.log('Tempo = da primeira fala até o app ficar livre, sem o tempo que a pessoa leva para ler as confirmações; inclui 0,4 s fixos de “pensar” da IA por consulta.');
+  console.log('Tempo = da primeira fala até o app ficar livre; inclui 0,4 s fixos de “pensar” da IA por consulta.');
   if (o.json) {
     fs.writeFileSync(o.json, JSON.stringify({ quando: new Date().toISOString().slice(0, 10), modo: o.rapido ? 'rapido' : 'normal', vezes: o.vezes, node: process.version, resultados: res }, null, 2));
     console.log(`Gravado em ${o.json}`);

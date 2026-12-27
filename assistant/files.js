@@ -1,6 +1,6 @@
-// Arquivos e PowerShell para a IA que não traz ferramentas próprias que passem pelo gate.js (o Codex; as do Claude Code já passam).
-// Nomes e campos são os mesmos do Claude Code: assim as regras e as permissões liberadas valem igual para os dois.
-// Nada aqui pergunta nada: quem chama só executa o que já foi liberado.
+// Arquivos e PowerShell para a IA cujas ferramentas próprias ficam desligadas (o Codex: codex.js). As do Claude Code são as dele mesmo.
+// Nomes e campos são os mesmos do Claude Code: o registro do que foi feito (comandos lembrados) vale igual para os dois.
+// Nada aqui pergunta nada ao usuário.
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -27,7 +27,7 @@ function load(file) {
 
 class Files {
   constructor({ cwd, env }) { this.cwd = cwd; this.env = env; this.seen = new Set(); }
-  // o mesmo caminho que o gate.js mostrou na confirmação
+  // o caminho completo, como o Claude Code o entende
   at(p) {
     const file = path.win32.resolve(this.cwd, String(p || ''));
     if (!p || /^\\\\/.test(file)) throw new Error('Use o caminho completo de um arquivo deste computador.');

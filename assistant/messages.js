@@ -1,5 +1,5 @@
 // O que o assistente mostra na tela, por cima dos programas e só enquanto é útil: a legenda (respostas, avisos e o que ele está ouvindo ou fazendo),
-// a pergunta e a confirmação. Aqui ficam só as regras (testadas em test/messages.test.js); onde cada uma aparece é com o place.js, e as janelas são do index.js.
+// e a pergunta. Aqui ficam só as regras (testadas em test/messages.test.js); onde cada uma aparece é com o place.js, e as janelas são do index.js.
 const MAX = 3;           // mais que isso vira parede de texto; o resto fica na conversa
 
 // o que, do que acontece na sessão, é o assistente falando com o usuário

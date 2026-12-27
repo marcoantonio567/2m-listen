@@ -1,4 +1,4 @@
-// O que a IA fica sabendo do computador além da janela em uso: as janelas abertas e, se o usuário autorizou, as abas dos navegadores.
+// O que a IA fica sabendo do computador além da janela em uso: as janelas abertas e as abas dos navegadores (em todo pedido, se o usuário ligou essa opção; senão, quando a IA pede).
 // Só as regras (testadas em test/context.test.js): o que entra, o que é escondido e como vira texto. Quem lê é o helper.cs (windows e tabs); quem manda, o session.js.
 // Na dúvida, esconde: a IA ainda pode ver a tela quando o pedido exigir, e saber menos aqui só custa um passo a mais.
 const { secret, appName } = require('./commands');
@@ -43,7 +43,7 @@ function address(value) {
 }
 
 const quoted = (s) => JSON.stringify(s); // dado da tela: entre aspas e numa linha só
-// windows e tabs: o que o helper.cs leu; tabs = null sem autorização. mine(hwnd): é uma janela do próprio assistente?
+// windows e tabs: o que o helper.cs leu; tabs = null se as abas não foram lidas. mine(hwnd): é uma janela do próprio assistente?
 // → as linhas, uma por janela e uma por aba
 function lines(windows, tabs, mine = () => false) {
   const all = (windows || []).filter(w => !mine(w.hwnd) && !SHELL.test(w.process) && !(w.process === 'explorer' && w.title === 'Program Manager'));
@@ -52,7 +52,7 @@ function lines(windows, tabs, mine = () => false) {
   for (const w of all.slice(0, MAX_WINDOWS)) {
     const web = BROWSER.test(w.process), f = frames.get(w.hwnd), head = `${w.hwnd} ${appName(w.process)}`, tail = w.minimized ? ' (minimizada)' : '';
     if (VAULT.test(w.process)) { out.push(head + tail); continue; }
-    if (web && !tabs) { out.push(`${head}: (abas não autorizadas)${tail}`); continue; }
+    if (web && !tabs) { out.push(`${head}: (abas não lidas)${tail}`); continue; }
     if (web && f?.private) { out.push(`${head}: (janela anônima; o conteúdo não é informado)${tail}`); continue; }
     if (web && !(f?.read && f.tabs?.length)) { out.push(`${head}: (o navegador não informou as abas)${tail}`); continue; } // carregando, minimizado ou um site aberto como programa: sem as abas, não há certeza de que não é anônima
     if (!web) { const t = title(w.title); out.push(`${head}: ${t ? quoted(t) : '(título reservado)'}${tail}`); continue; }
@@ -79,8 +79,4 @@ function describe(now, was = null) {
   return `O que mudou nas janelas desde a última lista:\n${[...less.map(l => '- ' + l.trim()), ...more.map(l => '+ ' + l.trim())].join('\n')}`;
 }
 
-// a autorização das abas, na mesma lista das outras (permissions.js): dá para revogar nas configurações
-const TABS = { title: 'Ver as abas abertas nos navegadores', key: 'contexto:abas', once: 'contexto:abas', label: 'Ver os títulos das abas dos navegadores e o endereço da que está à frente',
-  note: 'Vão para a IA os títulos das abas e o endereço da que está à frente em cada janela. Janelas anônimas, páginas de banco, login e senha, e o que vem depois de “?” no endereço ficam de fora.' };
-
-module.exports = { lines, describe, title, address, TABS };
+module.exports = { lines, describe, title, address };

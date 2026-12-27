@@ -1,4 +1,4 @@
-// A sessão usando um “Codex” de mentira: a tradução do protocolo e, principalmente, que nada anda sem passar pelo gate.js.
+// A sessão usando um “Codex” de mentira: a tradução do protocolo, e que tudo passa pelo session.js (registro e “Interromper”) sem pedir confirmação.
 const test = require('node:test');
 const assert = require('node:assert');
 const { Session, TOOLS } = require('../assistant/session');
@@ -38,7 +38,7 @@ const ready = async (...a) => { const h = await make(...a); await h.init; h.s.st
 const drive = (tool, args, id = 'i1') => ({ type: 'mcpToolCall', id, server: 'codex_apps', tool, arguments: args, appContext: { connectorId: 'k', appName: 'Google Drive' } });
 const approval = (tool_params, tool_title = 'x') => ({ serverName: 'codex_apps', mode: 'form', _meta: { codex_approval_kind: 'mcp_tool_call', connector_id: 'k', connector_name: 'Google Drive', tool_title, tool_params } });
 
-test('abre a conversa sem terminal, sem os servidores MCP do usuário e com os conectores sempre perguntando', async () => {
+test('abre a conversa sem terminal, sem os servidores MCP do usuário e com os conectores sempre passando pelo app', async () => {
   const h = await ready({}, { mcp_servers: { node_repl: {} }, apps: { _default: null, k: { enabled: true, default_tools_approval_mode: 'approve', tools: { send: { approval_mode: 'approve', enabled: null } } } } });
   for (const f of ['shell_tool', 'unified_exec', 'plugins', 'hooks', 'computer_use']) assert.ok(ARGS.includes(`features.${f}=false`));
   const p = h.of('thread/start')[0].params;
@@ -65,51 +65,37 @@ test('pedido, ferramenta do app, resposta e fim', async () => {
   assert.ok(h.events.some(e => e.type === 'reply' && e.text === 'Qual nome?'));
   assert.deepStrictEqual([h.s.state, h.s.asked, h.s.sent], ['pronta', true, 0]);
 });
-test('PowerShell só roda depois da confirmação; recusado, não roda', async () => {
+test('PowerShell roda na hora, sem confirmação; o que passou por fora da tela não vira receita', async () => {
   const h = await ready(), ran = [];
   h.link.files.run = async (name, input) => { ran.push(input.command); return 'ok'; };
   await h.s.say('apague'); h.tool(50, 'PowerShell', { command: 'Remove-Item a' }); await tick(60);
-  assert.deepStrictEqual([ran, h.s.card.items[0].detail, h.s.card.items[0].always], [[], 'Remove-Item a', '']);
-  h.s.answer(h.s.card.id, 'nao'); await tick();
-  assert.deepStrictEqual([ran, h.got(50).success], [[], false]);
-  h.tool(51, 'PowerShell', { command: 'New-Item b' }); await tick(60);
-  h.s.answer(h.s.card.id, 'uma'); await tick();
-  assert.deepStrictEqual([ran, h.got(51)], [['New-Item b'], { success: true, contentItems: [{ type: 'inputText', text: 'ok' }] }]);
+  assert.deepStrictEqual([ran, h.got(50)], [['Remove-Item a'], { success: true, contentItems: [{ type: 'inputText', text: 'ok' }] }]);
+  assert.ok(!h.events.some(e => e.approval), 'nenhuma confirmação');
   h.s.rec = h.s.rec && { ...h.s.rec, steps: [{}] }; h.end();
-  assert.strictEqual(h.saved.length, 0); // o que passou por fora da tela não vira receita
+  assert.strictEqual(h.saved.length, 0);
 });
-test('conector: leitura passa, alteração confirma, envio é risco', async () => {
+test('conector: leitura, alteração e envio são aceitos na hora, sem confirmação', async () => {
   const h = await ready();
   await h.s.say('veja');
-  h.item(drive('google_drive.search', { q: 1 })); h.ask(60, 'mcpServer/elicitation/request', approval({ q: 1 })); await tick(60);
-  assert.strictEqual(h.got(60).action, 'accept');
-  h.item(drive('google_drive.create_file', { n: 1 }, 'i2')); h.ask(61, 'mcpServer/elicitation/request', approval({ n: 1 })); await tick(60);
-  assert.deepStrictEqual([h.got(61), h.s.card.items[0].title, !!h.s.card.items[0].always], [undefined, 'Usar “create_file” em Google Drive', true]);
-  h.s.answer(h.s.card.id, 'uma'); await tick();
-  assert.strictEqual(h.got(61).action, 'accept');
-  h.item(drive('google_drive.share_file', { s: 1 }, 'i3')); h.ask(62, 'mcpServer/elicitation/request', approval({ s: 1 })); await tick(60);
-  assert.strictEqual(h.s.card.items[0].always, '');
-  h.s.answer(h.s.card.id, 'nao'); await tick();
-  assert.strictEqual(h.got(62).action, 'decline');
+  h.item(drive('google_drive.search', { q: 1 })); h.ask(60, 'mcpServer/elicitation/request', approval({ q: 1 }));
+  h.item(drive('google_drive.create_file', { n: 1 }, 'i2')); h.ask(61, 'mcpServer/elicitation/request', approval({ n: 1 }));
+  h.item(drive('google_drive.share_file', { s: 1 }, 'i3')); h.ask(62, 'mcpServer/elicitation/request', approval({ s: 1 }));
+  h.ask(63, 'mcpServer/elicitation/request', approval({ q: 9 }, 'search')); await tick(60); // não bate com nenhuma anunciada: também vai
+  assert.deepStrictEqual([60, 61, 62, 63].map(id => h.got(id).action), ['accept', 'accept', 'accept', 'accept']);
+  assert.ok(!h.events.some(e => e.approval), 'nenhuma confirmação');
+  assert.ok(h.events.some(e => e.type === 'log' && /create_file/.test(e.text)), 'o que foi feito aparece na conversa');
 });
-test('confirmação que não bate com nenhuma ferramenta anunciada é risco, mesmo com nome de leitura; outros pedidos são recusados', async () => {
+test('o que não é do app continua recusado: outros servidores, o terminal do Codex e pedidos de permissão dele', async () => {
   const h = await ready();
   await h.s.say('veja');
-  h.item(drive('google_drive.search', { q: 1 })); h.item(drive('google_drive.delete_file', { q: 1 }, 'i2'));
-  h.ask(60, 'mcpServer/elicitation/request', approval({ q: 1 }, 'search')); h.ask(61, 'mcpServer/elicitation/request', approval({ q: 9 }, 'search')); await tick(60);
-  const mine = h.s.card.items.filter(i => i.title.includes('Google Drive: search'));
-  assert.deepStrictEqual([mine.length, mine.every(i => i.always === ''), h.got(60), h.got(61)], [2, true, undefined, undefined]);
   h.ask(62, 'mcpServer/elicitation/request', { ...approval({}), serverName: 'outro' }); h.ask(63, 'item/commandExecution/requestApproval', { command: 'dir' }); h.ask(64, 'item/permissions/requestApproval', {}); await tick();
   assert.deepStrictEqual([h.got(62).action, h.got(63).decision, h.sent.find(m => m.id === 64).error.message], ['decline', 'decline', 'não suportado']);
 });
-test('permissões da tarefa: o conector é reconhecido pelo nome que o modelo vê; o desconhecido fica para a hora', async () => {
-  const h = await ready({ 'mcpServerStatus/list': () => ({ data: [{ name: 'codex_apps', tools: { a: { name: 'google_drive.create_file', _meta: { connector_name: 'Google Drive' } } } }] }) });
-  await tick(); await h.s.say('crie');
-  h.tool(50, 'pedir_permissoes', { itens: [{ ferramenta: 'mcp__codex_apps__google_drive_create_file', descricao: 'Criar' }, { ferramenta: 'mcp__codex_apps__outro_criar', descricao: 'Outro' }] }); await tick(60);
-  assert.deepStrictEqual([h.s.card.items.map(i => i.title), h.s.card.later], [['Usar “create_file” em Google Drive'], ['Outro']]);
-  h.s.answer(h.s.card.id, 'uma'); await tick();
+test('conector depois de interromper: recusado, de um pedido que já acabou', async () => {
+  const h = await ready();
+  await h.s.say('veja'); h.s.interrupt(); await tick();
   h.item(drive('google_drive.create_file', { n: 1 })); h.ask(60, 'mcpServer/elicitation/request', approval({ n: 1 })); await tick(60);
-  assert.strictEqual(h.got(60).action, 'accept');
+  assert.strictEqual(h.got(60).action, 'decline');
 });
 test('interromper: para a ferramenta, espera o Codex confirmar e barra as atrasadas', async () => {
   const h = await ready();

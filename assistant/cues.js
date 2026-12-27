@@ -7,7 +7,6 @@ const SOUNDS = {
   ouvi:      [[740, 0, .1]],                                      // recebeu o pedido
   concluido: [[659, 0, .16], [784, .1, .16], [988, .2, .3]],      // terminou; pode pedir outra coisa
   pergunta:  [[784, 0, .16], [659, .12, .16], [988, .26, .3]],    // fez uma pergunta e espera a resposta
-  confirmar: [[880, 0, .12], [880, .16, .12], [1175, .32, .3]],   // só continua se você confirmar no painel
   repita:    [[622, 0, .12], [622, .17, .18]],                    // não entendeu
   parou:     [[988, 0, .12], [659, .1, .24]],                     // interrompido
   erro:      [[698, 0, .18], [659, .16, .34]],                    // algo deu errado
@@ -30,13 +29,12 @@ function synth(name, rate) {
 
 // Recebe tudo o que acontece na sessão e devolve o toque da vez, ou null. Só toca quando algo muda para o usuário.
 class Cues {
-  constructor() { this.state = 'parada'; this.waiting = false; this.free = false; this.told = false; }
+  constructor() { this.state = 'parada'; this.free = false; this.told = false; }
   next(ev) {
     if (ev.type === 'status') {
       const was = { ...this };
-      this.state = ev.state; this.waiting = !!ev.approval;
+      this.state = ev.state;
       this.free = ev.state === 'pronta' && ev.mic && !ev.micNote; // micNote: o microfone ainda está sendo preparado
-      if (this.waiting && !was.waiting) return 'confirmar';
       if (was.state === 'trabalhando' && ev.state === 'pronta') return this.told ? null : ev.asked ? 'pergunta' : 'concluido';
       return this.free && !was.free ? 'pronto' : null;
     }

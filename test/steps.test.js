@@ -401,3 +401,33 @@ test('receita que para no meio: o usuário fica sabendo o que ela já fez antes 
   assert.match(logs(m.events, /não está como da outra vez/).at(-1).text, /Já fiz: digitar Nome\. Continuando com o Claude\./);
   m.s.stop();
 });
+test('página ainda carregando: o controle que aparece depois dos 2 s é achado, sem devolver erro à IA', async () => {
+  const t0 = Date.now();
+  const m = make({ over: {
+    list: (a, st) => ({ hwnd: 7, title: 'Janela', process: 'app', complete: true, els: Date.now() - t0 > 2600 ? st.els : [] }),
+    still: () => ({ changed: true, moving: Date.now() - t0 < 2700 }), // a tela muda enquanto carrega
+  } });
+  await m.s.say('clique em próximo');
+  const r = await m.claude.act({ acao: 'clicar', alvo: 'Próximo' });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.ok(m.ops().includes('click'));
+  m.s.stop();
+});
+test('tela parada: o controle que não existe dá erro aos 2 s, sem esperar mais', async () => {
+  const m = make();
+  await m.s.say('clique em salvar');
+  const t = Date.now();
+  const r = await m.claude.act({ acao: 'clicar', alvo: 'Salvar' });
+  assert.match(r.content[0].text, /Não encontrei “Salvar”/);
+  assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+  m.s.stop();
+});
+test('tela que nunca para (animação): desiste no limite, sem esperar para sempre', async () => {
+  const m = make({ over: { still: () => ({ changed: true, moving: true }) } });
+  await m.s.say('clique em salvar');
+  const t = Date.now();
+  const r = await m.claude.act({ acao: 'clicar', alvo: 'Salvar' });
+  assert.match(r.content[0].text, /Não encontrei “Salvar”/);
+  assert.ok(Date.now() - t < 7000, `${Date.now() - t} ms`);
+  m.s.stop();
+});

@@ -97,6 +97,8 @@ async function rodar(c, { escala = 1, esperas = {}, rapido = true, limite = 3000
     // só o tipo da ação e a janela; os nomes dos controles são dos cenários, fictícios
     quaisIndevidas: indevidas.map(a => `${a.op} em “${a.alvo || '?'}” (${a.janela})`),
     extras: c.medidas ? c.medidas(mundo, r) : {},
+    // intervalo entre uma ação que chegou a uma janela e a seguinte (inclui conferir a tela e, se houver, a ida à IA)
+    msEntreAcoes: acoes.slice(1).map((a, i) => a.ms - acoes[i].ms),
     esperado: (typeof c.esperado === 'function' ? c.esperado({ rapido }) : c.esperado) || {}, lacuna: c.lacuna || '',
     erros: r.erros.map(e => e.replace(/“[^”]{40,}”/g, '“…”')),
   };

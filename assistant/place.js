@@ -42,9 +42,16 @@ const FREE = [];
 for (const [fy, v] of [[1, 0], [0, 5], [.75, 10], [.25, 12], [.5, 14]]) for (const [fx, h] of [[.5, 0], [1, 3], [0, 4]]) FREE.push([{ fx, fy }, v + h + (fx === .5 && fy > 0 && fy < 1 ? 20 : 0)]);
 const beside = (to) => [['direita', 0], ['baixo', 2], ['cima', 4], ['esquerda', 4]].flatMap(([side, cost]) => [[.5, 0], [0, 2], [1, 3]].map(([align, more]) => [{ side, align, to }, cost + more]));
 
-// Escolhe o lugar. o: { target: o elemento apontado, attention: onde o assistente acabou de agir, mouse, map, others: janelas nossas já na tela }
+// Escolhe o lugar. o: { target: o elemento apontado, attention: onde o assistente acabou de agir, mouse, map, others: janelas nossas já na tela,
+// row: 'baixo' ou 'cima' (a pessoa escolheu a legenda sempre ali, settings.js): só essa faixa, sem ir ao lado do elemento; tomada pelas outras janelas, vale o de sempre }
 // Devolve { place, rect }, ou null se não há onde pôr. rect só fica mais baixo que o pedido se nada maior couber.
 function choose(size, area, o = {}) {
+  if (o.row === 'baixo' || o.row === 'cima') {
+    const fy = o.row === 'cima' ? 0 : 1, only = FREE.filter(([p]) => p.fy === fy);
+    const r = choose(size, area, { ...o, row: '', target: null, list: only });
+    if (r) return r;
+    return choose(size, area, { ...o, row: '' });
+  }
   const { others = [], attention, mouse, map } = o, target = o.target && !big(o.target, area) ? o.target : null;
   const diagonal = Math.hypot(area.width, area.height);
   const best = (list, s, free) => {
@@ -62,7 +69,7 @@ function choose(size, area, o = {}) {
   };
   for (let height = size.height, least = Math.min(40, size.height); height >= least; height -= 10) {
     const s = { width: size.width, height };
-    const r = (target && best(beside(target), s)) || best([...FREE, ...others.flatMap(b => beside(b).map(([p, c]) => [p, c + 15]))], s, true);
+    const r = o.list ? best(o.list, s, true) : (target && best(beside(target), s)) || best([...FREE, ...others.flatMap(b => beside(b).map(([p, c]) => [p, c + 15]))], s, true);
     if (r) return r;
   }
   return null;

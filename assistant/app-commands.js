@@ -17,9 +17,13 @@ const NOTE = whole('(?:abr[ae]|abrir|mostr[ae]|mostrar|coloqu?[ae]|colocar|bot[a
 const PEN = whole('(?:(?:vou |deixa eu |deixe eu |me deix[ae] |posso )?(?:desenhar|rabiscar|riscar)(?: a mao(?: livre)?)?(?: (?:na|sobre a|em cima da) tela)?|(?:(?:ativ|lig)(?:ue|ar?)|abr[ae]|abrir|us[ae]r?) (?:a |o )?(?:caneta|modo (?:de )?desenho)(?: na tela)?|modo (?:de )?desenho)');
 const WIPE = whole('(?:apag(?:ue|ar?)|limp(?:e|ar?)|tir(?:e|ar?)|remov(?:a|er?)) (?:(?:o |os )?(?:meus? )?(?:desenhos?|rabiscos?|riscos?|tracos?)(?: (?:da|na) tela)?|a tela)');
 
-// 'sketch' (ligar a caneta) | 'erase' (só com desenho na tela: drawn) | 'config' | 'which' (de quem são as configurações?) | 'close' | 'talk' | 'note' | ''. open: as configurações estão na tela
+// “quais são os meus atalhos de voz?” (shortcuts.js). “Quais são os atalhos do Excel?” é tarefa
+const KEYS = whole('(?:(?:quais|que) (?:sao )?(?:os )?(?:meus )?atalhos de voz(?: (?:que )?(?:eu )?(?:tenho|criei|existem))?|(?:list[ae]r?|mostr[ae]r?|diga|ver) (?:os |meus |me )*atalhos de voz|(?:quais|que) (?:sao )?os meus atalhos)');
+
+// 'sketch' (ligar a caneta) | 'erase' (só com desenho na tela: drawn) | 'config' | 'which' (de quem são as configurações?) | 'close' | 'talk' | 'note' | 'shortcuts' | ''. open: as configurações estão na tela
 function command(text, { open = false, drawn = false } = {}) {
   const t = norm(text).replace(LEADING, '').replace(POLITE, '').trim(), hide = HIDE.exec(t);
+  if (KEYS.test(t)) return 'shortcuts';
   if (PEN.test(t)) return 'sketch';
   if (drawn && WIPE.test(t)) return 'erase';
   if (CONFIG.test(t)) return 'config';

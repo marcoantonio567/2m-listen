@@ -162,7 +162,7 @@ const describe = (l) => a11y.describe(l, POOR);
 
 // deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt(), attend(elemento) (opcional: onde vai agir), acted() (opcional: a tela vai mudar) },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
-//         fast() (modo rápido ligado?), models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), notepad(título, texto), panelOpen() (as configurações estão na tela?), timings (timings.js), permissions (permissions.js) e commands (commands.js), opcionais
+//         fast() (modo rápido ligado?), models (models.js: modelo e esforço do Codex, registro das execuções), waits (tempos do phrase.js), recipes (recipes.js), notepad(título, texto), panelOpen() (as configurações estão na tela?), timings (timings.js), permissions (permissions.js), commands (commands.js) e shortcuts (shortcuts.js: atalhos de voz), opcionais
 //         context() (pode dizer à IA quais janelas estão abertas?), hasDrawn() (há traços do usuário na tela?), drawn() (o que o usuário desenhou na tela e ainda não foi num pedido: os pontos de cada traço, em pixels reais), opcionais }
 class Session {
   constructor(deps) {
@@ -189,7 +189,7 @@ class Session {
     this.request = null;     // o pedido em andamento como o usuário disse ou escreveu: { text, voice }, para ele corrigir no cartão de uma ação de risco
     this.stopAt = 0;         // quando foi dito o “para” que já foi atendido
     const waits = { ...phrase.WAITS, ...deps.waits };
-    this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => (this.fast && !this.answering && quick.parse(text) ? waits.quick : phrase.waitFor(text, { answering: this.answering }, waits)) });
+    this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => (this.fast && !this.answering && quick.parse(text) ? waits.quick : this.shortcut(text) ? waits.done : phrase.waitFor(text, { answering: this.answering }, waits)) });
     this.controls = new Map();
     this.els = [];           // últimos controles mostrados ao modelo (os números de “alvo”)
     this.local = false;      // o app está trabalhando no pedido sem o Claude (lendo a tela ou repetindo uma receita)
@@ -377,9 +377,9 @@ class Session {
     if (e.ev !== 'final') return;
     // o fim do “pare” que já foi atendido, às vezes entendido como outra coisa
     if (e.at && Math.abs(e.at - this.stopAt) < 700 && e.text.trim().split(/\s+/).length < 3 && !gate.stopThen(e.text)) return;
-    const cmd = gate.voiceCommand(e.text);
-    if (cmd === 'encerrar') return this.stop();
-    if (cmd === 'parar') return this.halt(e);
+    const cmd = gate.voiceCommand(e.text), mine = this.shortcut(e.text); // mine: atalho de voz do usuário (shortcuts.js)
+    if (cmd === 'encerrar' || mine === 'encerrar') return this.stop();
+    if (cmd === 'parar' || mine === 'parar') return this.halt(e);
     // confiança baixa é comum no ditado em português: só descarta palavras soltas, que costumam ser ruído
     if (e.confidence === 'Low' && !this.speech.text && !this.answering && e.text.trim().split(/\s+/).length < 2) return this.isCue() ? undefined : this.log(`Não entendi bem: “${e.text}”. Repita, por favor.`, 'aviso', { repeat: true });
     const rest = this.speech.text ? null : gate.stopThen(e.text);
@@ -693,13 +693,37 @@ class Session {
     return [...shot, { type: 'text', text: `O usuário desenhou à mão livre sobre a tela para mostrar do que está falando. Os traços não aparecem na captura; nela, eles ficam em:\n${text.join('\n')}` }, { type: 'text', text: describe(seen) }];
   }
 
+  // Atalho de voz que o usuário criou (shortcuts.js): o id da ação, ou ''. Um comando lembrado com a mesma frase, gravado depois, vale antes.
+  shortcut(text) {
+    const id = this.d.shortcuts?.match(text) || '';
+    return id && !this.d.commands?.match(text).length ? id : '';
+  }
+  // o que cada atalho faz. Só a interface do app: nada aqui age nos programas, e a tarefa em andamento segue (menos com parar e encerrar)
+  runShortcut(id, text) {
+    this.touch();
+    if (id === 'encerrar') { this.stop(); return true; }
+    if (id === 'parar') { this.halt({ text, at: Date.now() }); return true; }
+    if (this.ask?.kind === 'fala') this.closeAsk();
+    this.log(text, 'usuario');
+    const ev = { config: { type: 'config' }, fechar: { type: 'config', close: true }, conversa: { type: 'config', talk: true }, caneta: { type: 'sketch', on: true }, apagar: { type: 'sketch', on: false },
+      limpar: { type: 'captions', clear: true }, maior: { type: 'captions', step: 1 }, menor: { type: 'captions', step: -1 } }[id];
+    if (ev) this.emit(ev);
+    else if (!this.lastReply) this.tell('Ainda não há uma resposta para mostrar.');
+    else if (id === 'repetir') this.emit({ type: 'reply', text: this.lastReply, again: true });
+    else this.note('Resposta do assistente', this.lastReply).catch(e => this.log(e.message, 'erro'));
+    return true;
+  }
+
   // “Abra as configurações”, “mostre a resposta no bloco de notas” (app-commands.js): a interface é do app, e a tarefa em andamento segue.
   forApp(text) {
+    if (this.shortcut(text)) return 'atalho';
     const c = self.command(text, { open: !!this.d.panelOpen?.(), drawn: !!this.d.hasDrawn?.() });
     // sem dizer de quem são: vale antes o comando lembrado ou a receita com essa frase; e com algo esperando resposta, isto pode ser a resposta
     return c === 'which' && (this.d.commands?.match(text).length || this.d.recipes?.find(text) || (this.ask && this.ask.kind !== 'fala') || this.approvals.length) ? '' : c;
   }
   aboutApp(text) {
+    const mine = this.shortcut(text);
+    if (mine) return this.runShortcut(mine, text);
     const c = this.forApp(text);
     if (!c) return false;
     this.touch();
@@ -707,6 +731,7 @@ class Session {
     this.log(text, 'usuario');
     if (c === 'sketch' || c === 'erase') this.emit({ type: 'sketch', on: c === 'sketch' });
     else if (c === 'which') this.openAsk({ kind: 'fala', heard: text, ...self.WHICH }, ASK_MS);
+    else if (c === 'shortcuts') this.tell(this.d.shortcuts?.describe() || 'Não há atalhos de voz.');
     else if (c !== 'note') this.emit({ type: 'config', talk: c === 'talk', close: c === 'close' });
     else if (!this.lastReply) this.tell('Ainda não há uma resposta para mostrar.');
     else this.note('Resposta do assistente', this.lastReply).catch(e => this.log(e.message, 'erro'));

@@ -114,7 +114,8 @@
           <div class="row start"><button id="sounds-try">Ouvir o toque de “pode falar”</button></div>
 
           <h3>Frases para o próprio app</h3>
-          <p>Durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”, “mostre a resposta no bloco de notas”, “quero desenhar na tela”, “apague o desenho”, “qual modelo estou usando?”, “desligue o modo rápido”, “quais comandos você lembra?”.</p>
+          <p>Durante a sessão: “abra as configurações do 2M Listen”, “feche as configurações”, “mostre a conversa do assistente”, “mostre a resposta no bloco de notas”, “quero desenhar na tela”, “apague o desenho”, “qual modelo estou usando?”, “desligue o modo rápido”, “quais comandos você lembra?”, “quais são os meus atalhos de voz?”.</p>
+          <p>Frases suas para essas ações ficam em <button class="link" data-go="acoes" data-at="vsc-title">Atalhos de voz</button>.</p>
         </section>
 
         <!-- Ações e controle -->
@@ -128,6 +129,20 @@
           <h3>Desenhar na tela</h3>
           <p>Com a caneta, você desenha à mão sobre qualquer programa, sem mudar nada nele. Desenhe e faça o pedido (“o que é isto que eu circulei?”): o assistente recebe onde está o desenho. Os traços somem sozinhos.</p>
           <div class="row start"><button id="pen">Desenhar na tela</button></div>
+
+          <h3 id="vsc-title">Atalhos de voz</h3>
+          <p>Uma frase sua para o que o próprio 2M Listen faz, sem consultar a IA: interromper, encerrar, repetir a resposta, aumentar a legenda e outros. Vale durante a sessão, dita sozinha, e também escrita no campo do pedido. Para uma tarefa nos programas, use um comando lembrado (abaixo).</p>
+          <p id="vsc-note" class="note"></p>
+          <ul id="vsc-list" class="items" aria-labelledby="vsc-title"></ul>
+          <div id="vsc-form" class="vsc-form">
+            <label class="field" for="vsc-phrase">Quando eu disser</label>
+            <input id="vsc-phrase" type="text" maxlength="60" autocomplete="off" aria-label="Quando eu disser (a frase do atalho)" aria-describedby="vsc-help">
+            <label class="field" for="vsc-action">O 2M Listen faz</label>
+            <select id="vsc-action" aria-label="O 2M Listen faz (a ação do atalho)"></select>
+            <p id="vsc-help" class="note">Até 8 palavras. Não valem as que já têm outro sentido: “pare”, “sim”, “não”, “a primeira”, as frases do app e as dos comandos lembrados.</p>
+            <div class="row start"><button id="vsc-cancel" hidden>Cancelar edição</button><button id="vsc-add" class="primary">Criar atalho</button></div>
+          </div>
+          <div class="row start"><button id="vsc-all" class="danger">Apagar todos os atalhos</button></div>
 
           <h3 id="cmd-title">Comandos lembrados</h3>
           <p id="cmd-note"></p>
@@ -149,7 +164,20 @@
 
           <h3>Tamanho do texto</h3>
           <fieldset class="picks row-picks" id="sizes" aria-describedby="sizes-note"><legend class="sr">Tamanho do texto</legend></fieldset>
-          <p id="sizes-note" class="note">Vale nesta janela e no cartão de confirmação; dá para ver antes de salvar. A legenda e as perguntas continuam do tamanho de sempre.</p>
+          <p id="sizes-note" class="note">Vale nesta janela e no cartão de confirmação; dá para ver antes de salvar. A legenda e as perguntas têm o tamanho delas, logo abaixo.</p>
+
+          <h3 id="cap-title">Legenda e perguntas na tela</h3>
+          <p>A legenda mostra o que o assistente diz, ouve e faz, por cima dos programas; a janelinha de dúvida faz uma pergunta curta. As escolhas valem depois de <b>Salvar</b>.</p>
+          <div id="cap-preview" aria-hidden="true"><div class="cap-msg"><span>Abri a planilha de vendas. Posso ordenar por data?</span><i>×</i></div><div class="cap-live"><i></i><span>“abra a planilha de vendas”</span></div></div>
+          <fieldset class="picks row-picks" id="cap-sizes" aria-describedby="cap-sizes-note"><legend>Tamanho da legenda e das perguntas</legend></fieldset>
+          <p id="cap-sizes-note" class="note">Maior, a legenda tapa mais da tela e uma resposta comprida corta antes: aí aparece <b>Ler no Bloco de Notas</b>.</p>
+          <fieldset class="picks" id="cap-times" aria-describedby="cap-times-note"><legend>Tempo na tela</legend></fieldset>
+          <p id="cap-times-note" class="note">O tempo normal cresce com o tamanho da mensagem (de 4 a 45 segundos). Com o mouse em cima, ela espera. Perguntas e sugestões ficam sempre até você responder; um pedido novo tira as mensagens anteriores.</p>
+          <fieldset class="picks" id="cap-places" aria-describedby="cap-places-note"><legend>Posição da legenda</legend></fieldset>
+          <p id="cap-places-note" class="note">Num lugar fixo, a legenda não vai para o lado do elemento de que fala (os desenhos na tela continuam) e, se o lugar estiver tomado por outra janela do assistente, ela vai para onde couber.</p>
+          <label class="check"><input id="cap-contrast" type="checkbox" aria-describedby="cap-contrast-note"> <b>Alto contraste na legenda e nas perguntas</b></label>
+          <p id="cap-contrast-note" class="note">Fundo preto sem transparência, texto branco e bordas mais grossas; avisos em amarelo e erros em vermelho. O alto contraste do Windows também é seguido, com ou sem esta opção.</p>
+          <div class="row start"><button id="cap-try">Mostrar um exemplo na tela</button></div>
 
           <h3>Pelo teclado</h3>
           <dl>

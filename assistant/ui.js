@@ -91,11 +91,41 @@ function showApproval(a) {
   $('ap-later').textContent = a.later.length ? 'Ainda vão pedir confirmação na hora: ' + a.later.join('; ') : '';
   $('ap-yes').textContent = n > 1 ? `Permitir tudo (${n})` : 'Permitir uma vez';
   $('ap-always').hidden = !a.items.some(i => i.always);
+  showHeard(a.heard);
   // evita aceitar sem querer um clique que já estava a caminho
   $('ap-yes').disabled = $('ap-always').disabled = true;
-  setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
+  readyAt = Date.now() + 700;
+  setTimeout(() => { if (approval === a) allowButtons(); }, 700);
   showKeys();
 }
+// Numa ação de risco, o pedido como foi ouvido, com Corrigir. Corrigir recusa a ação e refaz o pedido com o texto certo (session.correct):
+// enquanto o campo está aberto, Permitir fica desligado, para um Enter ou um Ctrl+Alt+O não permitirem o que está sendo corrigido.
+let readyAt = 0;
+const fixing = () => !$('ap-fixing').hidden;
+function allowButtons() { $('ap-yes').disabled = $('ap-always').disabled = fixing() || Date.now() < readyAt; }
+function showHeard(h) {
+  $('ap-heard').hidden = !h;
+  openFix(false);
+  if (!h) return;
+  $('ap-said').textContent = `${h.voice ? 'Entendi da sua fala' : 'Seu pedido'}: “${h.text}”`;
+  $('ap-fix').textContent = h.voice ? 'Ouvi errado? Corrigir o pedido' : 'Corrigir o pedido';
+}
+function openFix(on, focus = false) {
+  $('ap-fixing').hidden = !on;
+  $('ap-fix').hidden = on;
+  $('ap-fix').setAttribute('aria-expanded', String(on));
+  if (on) {
+    $('ap-fix-text').value = approval?.heard?.text || '';
+    $('ap-fix-note').textContent = 'Enter refaz o pedido com este texto, e a ação acima não é feita. Esc volta. Por voz: “eu disse …”.';
+    if (focus) { $('ap-fix-text').focus({ preventScroll: true }); $('ap-fix-text').select(); }
+  }
+  allowButtons();
+  measure();
+  showKeys();
+}
+// a mesma conta do heard.same(): acentos, maiúsculas e pontuação não contam
+const words = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const sameText = (a, b) => words(a) === words(b);
 // O cartão da confirmação, sozinho na tela: diz ao app o tamanho de que precisa
 function measure() {
   if (!document.body.classList.contains('card') || !approval) return;
@@ -111,6 +141,7 @@ const cardButton = () => document.activeElement.closest('button');
 function showKeys() {
   const on = !!approval && inCard();
   $('approval').classList.toggle('active', on);
+  if (approval && fixing()) { $('ap-keys').textContent = 'Corrigindo o pedido: Permitir fica desligado até você voltar.'; return; }
   $('ap-keys').textContent = `Ctrl+Alt+O: ${$('ap-yes').textContent}` + (on ? ` · Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : '');
 }
 
@@ -379,8 +410,8 @@ function setMode(card) { document.body.classList.toggle('card', !!card); measure
 window.assistant.onEvent((ev) => {
   if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); setMode(ev.card); }
   else if (ev.type === 'open') { setMode(ev.card); if (!ev.open) { document.activeElement?.blur(); showLeaving(false); } }
-  else if (ev.type === 'allow') { if (approval?.id === ev.id) $('ap-yes').click(); } // desligado nos primeiros 700 ms: aí o toque não era para este pedido
-  else if (ev.type === 'focusApproval') { if (approval) $('approval').focus({ preventScroll: true }); }
+  else if (ev.type === 'allow') { if (approval?.id === ev.id && !fixing()) $('ap-yes').click(); } // desligado nos primeiros 700 ms (aí o toque não era para este pedido) e enquanto o pedido é corrigido
+  else if (ev.type === 'focusApproval') { if (approval) $(fixing() ? 'ap-fix-text' : 'approval').focus({ preventScroll: true }); }
   else if (ev.type === 'update') { update = ev; showUpdate(); }
   else if (ev.type === 'config') {
     // on: configurações (o último módulo usado, ou o do lugar pedido); sem on, a conversa. command: editar um comando lembrado.
@@ -447,7 +478,7 @@ $('text').addEventListener('keydown', (e) => {
 // ------------------------------------------------------------ confirmação
 // com a confirmação ativa, o foco volta ao programa em uso antes de a tarefa seguir
 for (const [id, choice] of [['ap-yes', 'uma'], ['ap-always', 'sempre'], ['ap-no', 'nao']]) $(id).onclick = () => {
-  if (!approval) return;
+  if (!approval || (fixing() && choice !== 'nao')) return; // corrigindo o pedido: só dá para recusar
   const focused = inCard();
   if (focused) document.activeElement.blur(); // cada ativação vale para uma resposta só
   act('approve', approval.id, choice, focused);
@@ -455,11 +486,33 @@ for (const [id, choice] of [['ap-yes', 'uma'], ['ap-always', 'sempre'], ['ap-no'
 $('approval').addEventListener('pointerdown', async (e) => {
   if (e.button !== 0 || e.target.closest('button')) return;
   await act('focusApproval');
-  if (approval) $('approval').focus({ preventScroll: true });
+  if (approval && !e.target.closest('input')) $('approval').focus({ preventScroll: true });
+});
+// Corrigir: o campo precisa do teclado, então a confirmação é ativada (como num clique nela) antes de abri-lo
+$('ap-fix').onclick = async () => {
+  if (!approval?.heard) return;
+  await act('focusApproval');
+  if (approval?.heard) openFix(true, true);
+};
+$('ap-fix-back').onclick = () => { openFix(false); $('ap-fix').focus({ preventScroll: true }); };
+$('ap-fixing').addEventListener('keydown', (e) => { // Esc no campo ou nos botões dele: volta, sem recusar
+  if (e.key !== 'Escape' || e.isComposing) return;
+  e.preventDefault(); e.stopPropagation();
+  $('ap-fix-back').click();
+});
+$('ap-fixing').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('ap-fix-text').value.trim();
+  if (!approval?.heard) return;
+  if (!text) { $('ap-fix-note').textContent = 'Escreva o pedido certo, ou volte e recuse a ação.'; return $('ap-fix-text').focus(); }
+  if (sameText(text, approval.heard.text)) { $('ap-fix-note').textContent = 'É o mesmo pedido. Mude o que foi entendido errado, ou volte e permita ou recuse.'; return $('ap-fix-text').focus(); }
+  const focused = inCard();
+  if (focused) document.activeElement.blur();
+  act('correct', approval.id, text, focused);
 });
 document.addEventListener('keydown', (e) => {
   const active = !!approval && inCard();
-  const does = approveKey(e, { active, button: active && !!cardButton(), ready: !$('ap-yes').disabled });
+  const does = approveKey(e, { active, button: active && !!cardButton(), ready: !$('ap-yes').disabled, editing: active && fixing() && $('ap-fixing').contains(document.activeElement) });
   if (!does) return;
   e.preventDefault();
   if (does !== 'ignorar') $(does === 'permitir' ? 'ap-yes' : 'ap-no').click();

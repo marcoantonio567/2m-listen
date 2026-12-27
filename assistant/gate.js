@@ -30,8 +30,10 @@ const mild = (title, key, label, once = key) => ({ title, once, key, label });
 const where = (el) => `${el.title || el.process || 'janela sem título'}`;
 
 function forClick(el = {}) {
-  // nome comprido é conteúdo (título de notícia, e-mail da lista), não rótulo de botão
-  const label = el.name && el.name.length <= 60 ? el.name : '';
+  // nome comprido é conteúdo (título de notícia, e-mail da lista), não rótulo de botão.
+  // Sem nome (um ícone), vale o rótulo provável da lista (a11y.js) ou a dica do programa: um “Enviar” sem nome também confirma
+  const short = (s) => (s && String(s).length <= 60 ? String(s) : '');
+  const label = el.name ? short(el.name) : short(el.label) || short(el.help);
   if (!CLICKABLE.has(el.type || '')) return null;
   const name = plain(label), proc = plain(el.process), title = `Clicar em “${label}” em ${where(el)}`;
   if (RISKY.test(name)) return risky(title);
@@ -50,7 +52,7 @@ function forEnter(el = {}) {
   if (TERMINAL.test(proc)) return risky(`Executar o comando digitado em ${where(el)}`);
   if (proc === 'explorer' && /^(executar|run)$/.test(plain(el.title))) return risky('Executar o comando na janela Executar do Windows');
   if (MESSENGER.test(proc)) return risky(`Apertar Enter em ${where(el)} (pode enviar uma mensagem)`);
-  if (MESSAGE_BOX.test(plain(`${el.name} ${el.help}`))) return risky(`Apertar Enter em “${el.name || 'campo de mensagem'}” em ${where(el)} (pode enviar)`);
+  if (MESSAGE_BOX.test(plain(`${el.name} ${el.help} ${el.label || ''}`))) return risky(`Apertar Enter em “${el.name || el.label || 'campo de mensagem'}” em ${where(el)} (pode enviar)`);
   return forClick(el); // foco num botão: Enter equivale a clicar
 }
 

@@ -11,6 +11,8 @@ const offers = require('./offer');
 const quick = require('./quick');
 const context = require('./context');
 const strokes = require('./stroke');
+const a11y = require('./a11y');
+const heard = require('./heard');
 const self = require('./app-commands');
 const { reason } = require('./pt');
 const { Codex, ARGS: CODEX_ARGS } = require('./codex');
@@ -155,15 +157,8 @@ const same = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 // dá para escrever aqui sem ter clicado antes? A página inteira de um navegador também é “Document”, mas nela as letras viram atalhos.
 const BROWSER = /^(msedge|chrome|firefox|brave|opera|vivaldi|iexplore)$/i;
 const editable = (el) => el.type === 'Edit' || el.type === 'ComboBox' || (el.type === 'Document' && !BROWSER.test(el.process || ''));
-// controles em texto. São dados da tela: cada nome vai entre aspas e numa linha só
-function describe({ title, process, els, texts, more, complete }) {
-  const lines = els.map((e, i) => `${i + 1} ${e.type} ${JSON.stringify(e.name)}${e.password ? ' (senha)' : e.value ? ' = ' + JSON.stringify(e.value) : ''}${e.state ? ` (${e.state})` : ''}${e.focus ? ' (foco)' : ''}${e.off ? ' (desativado)' : ''}`);
-  if (more) lines.push(`(+${more} controles não listados)`);
-  if (els.length < POOR) lines.push(complete === false ? '(o programa demorou a responder: lista vazia; use a imagem)' : '(este programa quase não descreve seus controles; use a imagem)');
-  if (process === 'explorer' && title === 'Program Manager') lines.push('(são os ícones da área de trabalho; para abrir um programa, use o passo abrir)');
-  if (texts?.length) lines.push('Textos visíveis: ' + texts.map(t => JSON.stringify(t)).join(', '));
-  return `Janela em foco: ${JSON.stringify(title || '')} [${process || ''}]\nControles:\n${lines.join('\n')}`;
-}
+// controles em texto, com o rótulo provável dos que não têm nome (a11y.js)
+const describe = (l) => a11y.describe(l, POOR);
 
 // deps: { env, engine ('claude' ou 'codex'), bin (o programa dela), model (só do Claude), workDir, helperDir, voiceDir, overlay: { hwnd(), passThrough(bool, pontos), owns(hwnd), userAt(), attend(elemento) (opcional: onde vai agir), acted() (opcional: a tela vai mudar) },
 //         cursor: { move(p), drag(p), effect(tipo, detalhe) }, resolve(alvo), emit(ev),
@@ -191,6 +186,7 @@ class Session {
     this.questioned = false; // a dúvida deste pedido já foi perguntada: uma vez só
     this.lastReply = '';     // última coisa dita ao usuário, para “mostre a resposta no bloco de notas”
     this.last = null;        // último pedido, para emendar a continuação dele
+    this.request = null;     // o pedido em andamento como o usuário disse ou escreveu: { text, voice }, para ele corrigir no cartão de uma ação de risco
     this.stopAt = 0;         // quando foi dito o “para” que já foi atendido
     const waits = { ...phrase.WAITS, ...deps.waits };
     this.speech = new phrase.Collector({ ...waits, ready: (text, end) => this.heardAll(text, end), wait: (text) => (this.fast && !this.answering && quick.parse(text) ? waits.quick : phrase.waitFor(text, { answering: this.answering }, waits)) });
@@ -429,9 +425,9 @@ class Session {
     if (!this.fast || !end || this.state !== 'pronta' || this.answering || this.interrupting || this.choosing || this.approvals.length || phrase.judge(text) !== 'ok') return;
     const { commands, models, recipes } = this.d;
     if (commands?.match(text).length || commands?.command(text) || models?.command(text) || recipes?.find(text) || quick.parse(text) || this.forApp(text)) return;
-    this.draft = { text, events: [], trail: this.trail, last: this.last };
+    this.draft = { text, events: [], trail: this.trail, last: this.last, request: this.request };
     this.draft.ready = new Promise(resolve => { this.draft.release = resolve; });
-    this.say(text, Date.now() - end, { early: true });
+    this.say(text, Date.now() - end, { early: true, voice: true });
   }
   // a frase era aquela mesma: mostra o que estava guardado e libera as ações
   commit() {
@@ -447,7 +443,7 @@ class Session {
     this.draft = null; // antes: o que vier daqui em diante aparece
     this.turn++; this.rec = null; this.time = null; this.local = false; this.asked = this.closed = false;
     this.forget(); this.withdraw();
-    this.trail = d.trail; this.last = d.last;
+    this.trail = d.trail; this.last = d.last; this.request = d.request;
     if (reached) { this.cut(); this.notes = [...this.notes, 'O pedido anterior chegou a você cortado e nada dele foi feito: ignore-o. Vale o que vem agora.'].slice(-5); }
     d.release();
     if (this.active) this.set('pronta');
@@ -459,9 +455,12 @@ class Session {
     if (this.draft?.text === text) return this.commit();
     this.discard();
     if (!['pronta', 'trabalhando'].includes(this.state)) return;
+    // “não, eu disse…” com uma ação de risco na tela: corrige o pedido (recusa a ação e recomeça). Nunca permite
+    const fix = this.approvals.length && this.card?.heard ? heard.spoken(text) : '';
+    if (fix) { this.fresh(); return this.correct(this.card.id, fix, { voice: true }); }
     if (this.aboutApp(text) || this.aboutModel(text) || this.aboutCommands(text) || this.aboutOffer(text, end ? Date.now() - end : null)) return this.fresh();
     if (this.maybeStop === text) { this.maybeStop = ''; this.fresh(); this.emit({ type: 'cancelled' }); return this.log(`Cancelado: “${text}”`); }
-    if (this.approvals.length) return this.log('Para confirmar, use os botões ou Ctrl+Alt+O, que permite. Por voz só dá para recusar (“não”).', 'aviso', { repeat: true });
+    if (this.approvals.length) return this.log(`Para confirmar, use os botões ou Ctrl+Alt+O, que permite. Por voz só dá para recusar (“não”)${this.card?.heard ? ' ou corrigir o pedido (“eu disse …”)' : ''}.`, 'aviso', { repeat: true });
     const kind = this.d.commands?.match(text).length ? 'ok' : phrase.judge(text, { answering: this.answering }); // “relatório” sozinho pode ser o nome de um comando
     if (kind === 'ruido') { if (!this.ask) this.fresh(); return this.log(`Ignorei “${text}”: não parece um pedido.`); }
     if (this.ask) {
@@ -478,7 +477,7 @@ class Session {
       this.notes = [...this.notes, 'O usuário completou o pedido anterior, que foi interrompido no meio: parte dele pode já ter sido feita.'].slice(-5);
       text = phrase.join(recent, text);
     }
-    this.say(text, end ? Date.now() - end : null);
+    this.say(text, end ? Date.now() - end : null, { voice: true });
   }
 
   // ------------------------------------------------------------ janelinha de dúvida
@@ -572,7 +571,8 @@ class Session {
   // memo: o comando lembrado que vale para este pedido, se já se sabe qual; save: lembrar dele quando terminar
   // accepted: o que o usuário disse para aceitar a sugestão; aí text é a própria sugestão, escrita pela IA
   // resolved: o usuário já escolheu uma opção da janelinha para este pedido; a IA não pergunta outra vez
-  async say(text, voiceMs = null, { memo, save = false, accepted = '', early = false, resolved = false } = {}) {
+  // voice: o pedido veio do reconhecimento de voz (o cartão de uma ação de risco mostra como ele foi ouvido, para corrigir)
+  async say(text, voiceMs = null, { memo, save = false, accepted = '', early = false, resolved = false, voice = voiceMs != null } = {}) {
     text = String(text || '').trim();
     if (!early) this.discard();
     if (!text || !['pronta', 'trabalhando'].includes(this.state)) return;
@@ -599,6 +599,7 @@ class Session {
     const drawn = this.d.drawn?.() || []; // antes do registro, que dá o desenho por usado
     this.maybeStop = '';
     this.last = { text, at: Date.now() };
+    this.request = accepted ? null : { text: said, voice: !!voice }; // a sugestão aceita foi escrita pela IA: não há o que corrigir no que foi ouvido
     if (this.state === 'trabalhando') this.interrupt(true); else if (this.tail === 'on') this.cut();
     this.touch();
     this.log(accepted || said, 'usuario');
@@ -1139,7 +1140,9 @@ class Session {
   get card() {
     const a = this.waiting;
     if (!a.length) return null;
-    return { id: a.map(x => x.id).join('.'), items: a.map(x => ({ title: x.item.title, detail: x.detail, always: !x.item.key ? '' : x.item.key.startsWith('powershell:') ? 'executar exatamente este comando' : x.item.label })), later: [...new Set([...a.flatMap(x => x.later), ...(a.length < this.approvals.length ? this.approvals.filter(x => !a.includes(x)).map(x => x.item.title) : [])])] };
+    // heard: numa ação de risco, o pedido como foi ouvido (ou escrito), para o usuário conferir e corrigir antes de permitir
+    const heard = this.request && a.some(x => !x.item.key) ? { text: this.request.text, voice: this.request.voice } : null;
+    return { id: a.map(x => x.id).join('.'), items: a.map(x => ({ title: x.item.title, detail: x.detail, always: !x.item.key ? '' : x.item.key.startsWith('powershell:') ? 'executar exatamente este comando' : x.item.label })), later: [...new Set([...a.flatMap(x => x.later), ...(a.length < this.approvals.length ? this.approvals.filter(x => !a.includes(x)).map(x => x.item.title) : [])])], ...(heard ? { heard } : {}) };
   }
   approve(item, detail = '', key = null, later = []) {
     return this.clock('confirmacao', new Promise((resolve) => {
@@ -1169,6 +1172,21 @@ class Session {
     }
   }
   clearApprovals(key) { for (const a of [...this.approvals]) if (key == null || a.key === key) a.finish(false); }
+  // O usuário corrigiu, no cartão de uma ação de risco, o pedido que o reconhecimento de voz entendeu (heard.js).
+  // Corrigir não permite nada: tudo o que esperava confirmação é recusado e o pedido recomeça com o texto certo, com as confirmações de sempre.
+  // Devolve true se recomeçou; false se o cartão já é outro ou o texto não mudou (aí o cartão continua esperando a resposta).
+  correct(id, text, { voice = false } = {}) {
+    const card = this.card, was = this.request, fixed = String(text || '').trim().slice(0, 8000);
+    if (!card || card.id !== id || !card.heard || !was || !fixed) return false;
+    if (heard.same(fixed, was.text)) { this.log('É o mesmo pedido: nada mudou. Permita ou recuse a ação.', 'aviso'); return false; }
+    const what = heard.told(heard.changes(was.text, fixed));
+    this.log(`Pedido corrigido (${what}). A ação não foi feita.`, 'aviso');
+    if (this.trail) this.trail.refused = true; // não vira comando lembrado nem receita
+    this.clearApprovals(); // recusa já, mesmo que o texto novo seja um comando do app e a tarefa não recomece
+    this.notes = [...this.notes, `O app tinha entendido “${was.text}”, mas o usuário corrigiu o pedido (${what}) antes de uma ação de risco, que não foi feita. Vale o pedido abaixo. O que já foi feito com o texto errado (um texto digitado, um destinatário escolhido) deve ser conferido na tela e ajustado antes de seguir.`].slice(-5);
+    this.say(fixed, null, { voice });
+    return true;
+  }
 
   // ------------------------------------------------------------ ferramentas de desktop (uma de cada vez)
   async runTool(name, args) {
@@ -1226,7 +1244,7 @@ class Session {
     const list = [];
     for (const p of rest) {
       if (p.acao === 'abrir') break;
-      const n = Number(p.alvo), name = p.alvo?.nome ?? (Number.isInteger(n) && this.els[n - 1] ? this.els[n - 1].name : p.alvo);
+      const n = Number(p.alvo), name = p.alvo?.nome ?? (Number.isInteger(n) && this.els[n - 1] ? a11y.nameOf(this.els[n - 1]) : p.alvo);
       const rule = p.acao === 'clicar' && (p.botao || 'esquerdo') === 'esquerdo' && name ? gate.forClick({ name: String(name), process: el.process, title: el.title }) : null;
       const item = this.stepItem(rule, p, memory.ofStep(p.acao, p.acao === 'teclas' ? gate.normKeys(p.teclas) : String(name || ''), el));
       if (item) list.push({ p, item });
@@ -1332,8 +1350,9 @@ class Session {
   }
   async list(limit) {
     const l = await this.desk.call('list', { avoid: this.d.overlay.hwnd(), limit });
-    // process e title: o gate.js precisa deles
-    return { ...l, els: (l.els || []).map(e => ({ ...e, process: l.process, title: l.title })) };
+    // process e title: o gate.js precisa deles. Sem nome, vai junto o rótulo provável (a11y.js)
+    const r = a11y.enrich(l);
+    return { ...r, els: r.els.map(e => ({ ...e, process: l.process, title: l.title })) };
   }
 
   // Acha um controle pelo nome, esperando ele aparecer. q: { nome, tipo?, processo? }
@@ -1346,6 +1365,7 @@ class Session {
       const pool = q.processo && l.process !== q.processo ? [] : l.els.filter(e => !e.off && (!q.tipo || e.type === q.tipo));
       let hits = pool.filter(e => same(e.name) === want);
       if (!hits.length && !exact) hits = pool.filter(e => same(e.name).includes(want));
+      if (!hits.length && !exact) hits = pool.filter(e => !e.name && e.label && same(e.label) === want); // sem nome: o rótulo provável que a IA viu na lista
       const hit = only(hits);
       if (hit) return hit;
       if (hits.length) throw new Error(`Há ${hits.length} controles com o nome “${q.nome}”. Use o número da lista.`);

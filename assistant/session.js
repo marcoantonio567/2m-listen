@@ -25,6 +25,8 @@ const OFFER_MS = 60 * 1000;          // sugestão sem resposta: some, e um “si
 const JOIN_MS = 15 * 1000;           // “…e escreva para o Arthur” ainda é o pedido de há pouco
 const SCAN_MS = 5000;                // a leitura das janelas e abas vale por este tempo: é feita enquanto o usuário fala
 const SCAN_WAIT = 600;               // e o pedido espera por ela no máximo isto
+const FIND_MS = 2000;                // quanto esperar um controle aparecer
+const FIND_LOADING_MS = 6000;        // e até quanto, se a janela não para de mudar (a página ainda carrega)
 const POOR = 3;                      // menos controles que isto: o programa não se descreve bem e a imagem é necessária
 const TYPE_CHUNK = 300;              // digitar: caracteres por pedido ao helper (~0,4 ms cada); entre um pedido e outro dá para interromper
 const TYPE_CHECK_MS = 1500;          // digitar: quanto esperar o campo mostrar o texto inteiro antes de avisar que não confere
@@ -1409,9 +1411,11 @@ class Session {
   }
 
   // Acha um controle pelo nome, esperando ele aparecer. q: { nome, tipo?, processo? }
+  // Se a janela ainda está mudando (a página carregando), espera mais, até FIND_LOADING_MS: desistir antes custa um erro, uma ida à IA e uma espera pedida por ela.
   async find(q, check, exact = false) {
-    const want = same(q.nome), end = Math.max(Date.now() + 2000, this.opening || 0);
+    const t0 = Date.now(), want = same(q.nome), end = Math.max(t0 + FIND_MS, this.opening || 0);
     if (!want) throw new Error('Esse controle não tem nome. Use o número da lista ou x e y de uma captura.');
+    let samples = 0, moving = false; // a primeira amostra compara com uma tela antiga: só a partir da segunda vale
     for (;;) {
       check();
       const l = await this.list();
@@ -1422,8 +1426,10 @@ class Session {
       const hit = only(hits);
       if (hit) return hit;
       if (hits.length) throw new Error(`Há ${hits.length} controles com o nome “${q.nome}”. Use o número da lista.`);
-      if (Date.now() >= end) throw new Error(`Não encontrei “${q.nome}” na janela em foco (${l.title || l.process || 'nenhuma'}).`);
+      if (Date.now() >= end && !(moving && Date.now() < t0 + FIND_LOADING_MS)) throw new Error(`Não encontrei “${q.nome}” na janela em foco (${l.title || l.process || 'nenhuma'}).`);
       await this.clock('espera', sleep(120));
+      // só o que mudou na tela, sem mexer na referência das ações (still sem reset); sem resposta, conta como parada
+      try { const s = await this.desk.call('still', { avoid: this.d.overlay.hwnd() }); moving = samples++ > 0 && !!s.moving; } catch { moving = false; }
     }
   }
 

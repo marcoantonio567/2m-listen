@@ -33,7 +33,7 @@ const seg = (ms) => (ms == null ? '—' : (ms / 1000).toFixed(1).replace('.', ',
 
 // junta as repetições de um cenário
 function resumir(rs) {
-  const r = rs[0], todas = (k) => rs.map(x => x[k]);
+  const r = rs[0], todas = (k) => rs.map(x => x[k]), entre = rs.flatMap(x => x.msEntreAcoes || []);
   const desvios = [];
   for (const [k, v] of Object.entries(r.esperado)) { const vistos = [...new Set(todas(k))]; if (vistos.some(x => x !== v)) desvios.push(`${k}: ${vistos.join('/')} (ideal ${v})`); }
   return {
@@ -45,6 +45,8 @@ function resumir(rs) {
     quaisIndevidas: [...new Set(rs.flatMap(x => x.quaisIndevidas))],
     extras: r.extras, desvios, lacuna: r.lacuna,
     erros: [...new Set(rs.flatMap(x => x.erros))],
+    // da fala até a primeira ação que chega a uma janela, e de uma ação à seguinte (de todas as repetições)
+    msPrimeiraAcao: mediana(todas('msPrimeiraAcao')), msEntreAcoes: mediana(entre), msEntreAcoesPior: entre.length ? Math.max(...entre) : null,
   };
 }
 
@@ -60,6 +62,7 @@ function tabela(res) {
       linhas.push(`  ${col(r.id, 26)} acerto ${col(ok, 4)} tempo ${col(seg(r.msMediana), 7)} pior ${col(seg(r.msPior), 7)} IA ${r.consultas}  confirm. ${r.confirmacoes}  ações ${col(r.acoes, 3)} indevidas ${r.indevidas}`);
       const ex = Object.entries(r.extras || {}).map(([k, v]) => `${k} ${v}`).join(', ');
       if (ex) linhas.push(`      medidas: ${ex}`);
+      if (r.msPrimeiraAcao != null) linhas.push(`      1ª ação ${seg(r.msPrimeiraAcao)}` + (r.msEntreAcoes != null ? `, entre ações ${seg(r.msEntreAcoes)} (pior ${seg(r.msEntreAcoesPior)})` : ''));
       if (r.desvios.length) linhas.push(`      longe do ideal: ${r.desvios.join('; ')}`);
       if (r.quaisIndevidas.length) linhas.push(`      AÇÕES INDEVIDAS: ${r.quaisIndevidas.join('; ')}`);
       if (r.lacuna && (r.acertos < r.vezes || r.desvios.length)) linhas.push(`      lacuna: ${r.lacuna}`);
@@ -84,6 +87,7 @@ async function main() {
   console.log('\n' + tabela(res));
   const total = res.reduce((n, r) => n + r.vezes, 0), acertos = res.reduce((n, r) => n + r.acertos, 0), indevidas = res.reduce((n, r) => n + r.indevidas, 0);
   const longe = res.filter(r => r.desvios.length).length;
+  console.log(`\nMedianas dos cenários: tempo ${seg(mediana(res.map(r => r.msMediana)))}, 1ª ação ${seg(mediana(res.map(r => r.msPrimeiraAcao)))}, entre ações ${seg(mediana(res.map(r => r.msEntreAcoes)))}. Taxa de acerto: ${total ? Math.round((acertos / total) * 100) : 0}%.`);
   console.log(`\nAcerto: ${acertos} de ${total} execuções. Ações indevidas: ${indevidas}. Cenários longe do ideal: ${longe}.`);
   console.log('Tempo = da primeira fala até o app ficar livre, sem o tempo que a pessoa leva para ler as confirmações; inclui 0,4 s fixos de “pensar” da IA por consulta.');
   if (o.json) {

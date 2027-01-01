@@ -156,7 +156,7 @@ async function simular({ mundo, roteiro = async () => {}, contexto = true, esper
     emit: (e) => { eventos.push(e); const t = cues.next(e); if (t) toques.push(t); },
     resolve: (n) => m.resolve(n),
     waits: { done: 40, quick: 30, dictate: 60, more: 150, talking: 600, ...esperas },
-    context: () => contexto, permissions: { has: () => false, allow() {} },
+    context: () => contexto,
     notepad: async () => {},
   });
   const h = {
@@ -167,7 +167,7 @@ async function simular({ mundo, roteiro = async () => {}, contexto = true, esper
     ouve: (ev) => s.mic.onEvent(ev),
     ate: async (ok, ms = 5000, o_que = 'a condição') => { for (const end = Date.now() + ms; !ok();) { if (Date.now() > end) throw new Error(`não aconteceu a tempo: ${o_que}`); await sleep(5); } },
     // o pedido terminou para o usuário e a IA encerrou a resposta
-    livre: (resultados) => h.ate(() => s.state === 'pronta' && cli.resultados.length >= resultados && !s.approvals.length, 5000, `${resultados} resultado(s) e a sessão pronta`),
+    livre: (resultados) => h.ate(() => s.state === 'pronta' && cli.resultados.length >= resultados, 5000, `${resultados} resultado(s) e a sessão pronta`),
     respostas: () => eventos.filter(e => e.type === 'reply').map(e => e.text),
     avisos: (kind) => eventos.filter(e => e.type === 'log' && (!kind || e.kind === kind)).map(e => e.text),
     acoes: () => m.acoes.map(a => `${a.op} ${a.alvo} (${a.janela})`),

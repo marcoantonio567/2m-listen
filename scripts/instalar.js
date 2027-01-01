@@ -12,12 +12,14 @@ const fs = require('fs');
 const ROOT = path.join(__dirname, '..');
 const APP_ID = 'br.local.2mlisten'; // o mesmo do main.js: junta a janela ao atalho na barra de tarefas
 const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\2m-listen-pasta'; // o instalador tem a dele e apaga esta (build/instalador.nsh)
+const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; // “Abrir com o Windows” (index.js)
 const remove = process.argv.includes('--remover'), panel = process.argv.includes('--painel');
 const links = [
   path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', '2M Listen.lnk'),
   path.join(app.getPath('desktop'), '2M Listen.lnk'),
 ];
 const reg = (...args) => execFileSync(path.join(process.env.SystemRoot, 'System32', 'reg.exe'), args, { windowsHide: true, stdio: 'pipe' });
+const starts = () => { try { return reg('query', RUN, '/v', APP_ID).toString().includes(ROOT); } catch { return false; } }; // só a desta pasta: o app instalado usa o mesmo nome
 const listed = () => { try { reg('query', KEY); return true; } catch { return false; } };
 
 const errors = [];
@@ -63,6 +65,7 @@ async function uninstall() {
   }
   for (const link of links) attempt(link, () => fs.rmSync(link, { force: true }));
   attempt('item na lista de programas do Windows', () => { if (listed()) reg('delete', KEY, '/f'); });
+  attempt('abertura junto com o Windows', () => { if (starts()) reg('delete', RUN, '/v', APP_ID, '/f'); });
 }
 
 app.whenReady().then(async () => {

@@ -1,0 +1,38 @@
+:root { --panel: #181b20; --panel-2: #1e2228; --line: #363c46; --text: #e4e7eb; --muted: #9aa1ab; --accent: #e0895a; --live: #57b884; --work: #e3b350; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0f12; color: var(--text); font: 13.5px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; user-select: none; }
+body { display: flex; flex-direction: column; }
+#bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 2; }
+#who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#time, #code { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+#tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+#screens { display: flex; gap: 4px; }
+#end { margin-left: auto; }
+body:not(.on) #end { display: none; }
+#tools:not([hidden]) + #end { margin-left: 0; }
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+body.on .dot { background: var(--live); }
+body.lost .dot { background: var(--work); }
+button { font: inherit; color: inherit; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover { background: #29303a; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button[aria-pressed=true] { border-color: var(--accent); background: #3a2a20; color: var(--accent); }
+.primary { background: var(--accent); border-color: var(--accent); color: #1a120c; font-weight: 600; }
+.primary:hover { background: #f0a37a; }
+.stop { background: #d92f2f; border-color: #ff8f8f; color: #fff; font-weight: 700; }
+.stop:hover { background: #c22424; }
+#stage { flex: 1; min-height: 0; outline: none; }
+/* a seta que se vê é a do outro computador, que vem na imagem; aqui, só um ponto mostra onde o mouse está de verdade */
+body.on #stage { cursor: url(remote-dot.svg) 5 5, crosshair; }
+video { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+body.lost video { opacity: .45; }
+#card { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(420px, 90vw); padding: 22px 24px; text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#card h1 { margin: 0 0 8px; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+#card p { margin: 0 0 14px; color: var(--muted); }
+#card p:empty { display: none; }
+#card #big { margin: 10px 0; color: var(--text); font-size: 34px; font-weight: 600; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
+#note { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); max-width: 80vw; padding: 8px 14px; background: rgba(20, 23, 27, .94); border: 1px solid var(--work); border-radius: 10px; }
+body.full #bar { position: absolute; inset: 0 0 auto; transform: translateY(-100%); transition: transform .15s; }
+body.full.near #bar, body.full #bar:focus-within { transform: none; }
+@media (prefers-reduced-motion: reduce) { body.full #bar { transition: none; } }

@@ -8,7 +8,7 @@ const { MODULES } = require('../assistant/settings');
 
 const dir = path.join(__dirname, '..', 'assistant');
 const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-const js = fs.readFileSync(path.join(dir, 'ui.js'), 'utf8');
+const js = ['ui.js', 'remote-ui.js'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
 const css = fs.readFileSync(path.join(dir, 'ui.css'), 'utf8');
 const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]));
 const tags = (name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'g'))].map(m => m[0]);
@@ -47,7 +47,7 @@ test('os controles essenciais ficam fora dos módulos, sempre à vista', () => {
 
 test('não há cartão de confirmação nem lista de permissões liberadas', () => {
   assert.doesNotMatch(html, /id="(approval|ap-yes|ap-no|ap-always|cfg-list|cfg-all)"|approve-keys\.js|Permitir sempre|Permitir uma vez/);
-  assert.doesNotMatch(js, /showApproval|approveKey|act\('approve'|act\('permissions'|act\('revoke/);
+  assert.doesNotMatch(js, /showApproval|approveKey|act\('approve'|act\('permissions'|act\('revoke|act\('correct'/);
   assert.doesNotMatch(css, /#approval|body\.card/);
 });
 
@@ -88,18 +88,6 @@ test('nenhum recurso apresentado sem existir: cada ação que a página chama ex
   const have = new Set([...block.matchAll(/^ {2}(\w+):/gm)].map(m => m[1]));
   const called = new Set([...js.matchAll(/act\('(\w+)'/g)].map(m => m[1]));
   assert.deepStrictEqual([...called].filter(a => !have.has(a)), []);
-});
-
-test('o cartão de confirmação oferece corrigir o pedido sem perder Recusar e Permitir', () => {
-  const card = html.slice(html.indexOf('<div id="approval"'), html.indexOf('<div id="main">'));
-  for (const id of ['ap-no', 'ap-always', 'ap-yes', 'ap-heard', 'ap-said', 'ap-fix', 'ap-fix-text', 'ap-fix-back', 'ap-fix-go']) assert.match(card, new RegExp(`id="${id}"`), id);
-  assert.match(card, /<div id="ap-heard" hidden>/, 'só aparece quando há o que corrigir');
-  assert.match(card, /<form id="ap-fixing" hidden>/, 'o campo abre só quando pedido');
-  // enquanto corrige, Ctrl+Alt+O e Enter não permitem, e Permitir fica desligado
-  assert.match(js, /ev\.type === 'allow'\) \{ if \(approval\?\.id === ev\.id && !fixing\(\)\)/);
-  assert.match(js, /editing: active && fixing\(\)/);
-  assert.match(js, /disabled = fixing\(\) \|\|/);
-  assert.match(js, /act\('correct', approval\.id, text, focused\)/);
 });
 
 test('legenda e atalhos de voz: os controles existem, com nome, e a legenda segue a escolha e o alto contraste do Windows', () => {

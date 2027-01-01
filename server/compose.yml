@@ -1,0 +1,40 @@
+# O servidor do acesso remoto: o de encontro (server.js) e o coturn, que repassa os dados cifrados quando não há caminho direto.
+# Os valores vêm do arquivo .env desta pasta (env.exemplo). Como instalar: LEIAME.md.
+name: 2m-acesso
+services:
+  encontro:
+    image: node:24-alpine
+    container_name: 2m_acesso_encontro
+    restart: unless-stopped
+    command: node /app/server.js
+    user: '10890:10890' # só deste serviço: o 1000, do “node”, costuma já ser de alguém na máquina
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 160m
+    environment:
+      HOST: 0.0.0.0 # dentro do contêiner; para fora, só o nginx desta máquina chega (ports)
+      PORT: 8090
+      DATA_FILE: /data/computadores.json
+      ACTIVATION_CODE: ${ACTIVATION_CODE:?defina no .env}
+      STUN_URLS: stun:${TURN_IP}:3478
+      TURN_URLS: turn:${TURN_IP}:3478?transport=udp,turn:${TURN_IP}:3478?transport=tcp
+      TURN_SECRET: ${TURN_SECRET:?defina no .env}
+    volumes:
+      - ./server.js:/app/server.js:ro
+      - ./dados:/data # do usuário 10890 (acima)
+    ports: ['127.0.0.1:8090:8090']
+  turn:
+    image: coturn/coturn:4.19.2
+    container_name: 2m_acesso_turn
+    restart: unless-stopped
+    network_mode: host # as portas de repasse são muitas para mapear uma a uma
+    mem_limit: 256m
+    # Só repassa para a internet: as redes internas desta máquina (bancos, outros contêineres) ficam fora do alcance
+    command: >-
+      -n --log-file=stdout --realm=2m-acesso --fingerprint --use-auth-secret --static-auth-secret=${TURN_SECRET}
+      --listening-ip=${TURN_IP} --relay-ip=${TURN_IP} --listening-port=3478 --min-port=49160 --max-port=49259
+      --no-tls --no-tcp-relay --no-multicast-peers --user-quota=12 --total-quota=100
+      --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255
+      --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+      --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=::1 --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff

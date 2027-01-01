@@ -140,6 +140,52 @@
           <p>O 2M Listen não pede confirmação nem permissão: o que você pede é feito, inclusive clicar, digitar, apertar Enter, enviar, excluir, usar o PowerShell, arquivos e conectores. Para parar, diga “pare” ou use <b>Interromper</b>. As confirmações do Windows, dos sites e programas e das contas conectadas continuam aparecendo como sempre.</p>
         </section>
 
+        <!-- Acesso remoto -->
+        <section id="view-remoto" class="view" role="tabpanel" aria-labelledby="tab-remoto" hidden>
+          <h2>Acesso remoto</h2>
+          <p class="lead">Para ver e controlar outro computador com o 2M Listen, ou deixar que controlem este. Vem desligado, e não funciona junto com a sessão de voz. O que se muda aqui vale na hora.</p>
+
+          <label class="check"><input id="rem-on" type="checkbox" aria-describedby="rem-state"> <b>Ligar o acesso remoto</b></label>
+          <p id="rem-state" class="note" role="status"></p>
+          <p id="rem-id" title="Informe este número a quem vai controlar este computador"></p>
+
+          <div id="rem-body" hidden>
+            <h3>Controlar outro computador</h3>
+            <form id="rem-dial" class="rem-form">
+              <label>ID do outro<input id="rem-to" type="text" aria-label="ID do outro computador" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="123 456 789"></label>
+              <label>Senha (opcional)<input id="rem-pass" type="password" aria-label="Senha do outro computador (opcional)" autocomplete="off" maxlength="200"></label>
+              <button id="rem-go" class="primary">Conectar</button>
+            </form>
+            <p class="note">Sem senha, a pessoa do outro lado precisa aceitar. Com a senha de acesso não assistido que o dono configurou lá, entra direto.</p>
+
+            <h3>Deixar controlarem este</h3>
+            <label class="check"><input id="rem-allow" type="checkbox" aria-describedby="rem-allow-note"> <b>Permitir que controlem este computador</b></label>
+            <p id="rem-allow-note" class="note">Cada pedido aparece na tela e só vale se alguém aceitar. Durante o controle, um aviso vermelho fica à vista, com o botão <b>Encerrar</b>; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> também encerra.</p>
+            <div class="rem-form"><label>Nome que aparece para o outro lado<input id="rem-name" type="text" aria-label="Nome que aparece para o outro lado" maxlength="40" autocomplete="off"></label></div>
+            <form id="rem-pw-form" class="rem-form">
+              <label>Senha de acesso não assistido<input id="rem-pw" type="text" aria-label="Senha de acesso não assistido" aria-describedby="rem-pw-note" autocomplete="off" spellcheck="false" maxlength="200"></label>
+              <button type="button" id="rem-pw-new">Gerar</button><button>Guardar senha</button>
+            </form>
+            <p id="rem-pw-note" class="note"></p>
+            <div class="row start"><button id="rem-pw-off" class="danger">Remover a senha</button></div>
+            <label class="check"><input id="rem-startup" type="checkbox" aria-describedby="rem-startup-note"> <b>Abrir o 2M Listen com o Windows</b></label>
+            <p id="rem-startup-note" class="note">Para o acesso com senha funcionar depois de reiniciar. O computador precisa estar ligado, sem suspender, com o usuário conectado e sem a tela de bloqueio.</p>
+          </div>
+
+          <h3>Servidor</h3>
+          <form id="rem-code-form" class="rem-form">
+            <label>Código de ativação<input id="rem-code" type="password" aria-label="Código de ativação" aria-describedby="rem-server" autocomplete="off" placeholder="https://…#…"></label>
+            <button>Guardar código</button>
+          </form>
+          <p id="rem-server" class="note"></p>
+
+          <details id="rem-log"><summary>Registro de conexões</summary>
+            <p class="note">Fica só neste computador: quem, quando, por quanto tempo e como entrou. Nada do que apareceu na tela ou foi digitado.</p>
+            <ul id="rem-list" class="items"></ul>
+            <div class="row start"><button id="rem-clear" class="danger">Limpar registro</button></div>
+          </details>
+        </section>
+
         <!-- Aparência e acessibilidade -->
         <section id="view-aparencia" class="view" role="tabpanel" aria-labelledby="tab-aparencia" hidden>
           <h2>Aparência e acessibilidade</h2>
@@ -191,7 +237,7 @@
           <details id="ctx-sent"><summary>O que foi enviado nesta sessão</summary><pre id="ctx-text"></pre></details>
 
           <h3>Dados guardados neste computador</h3>
-          <p>Ficam na pasta do app, no seu usuário do Windows: as configurações, os comandos lembrados e as receitas, o registro de execuções, os tempos de cada etapa (só durações), os textos levados ao Bloco de Notas e o modelo de voz.</p>
+          <p>Ficam na pasta do app, no seu usuário do Windows: as configurações, os comandos lembrados e as receitas, o registro de execuções, as escolhas e as conexões do acesso remoto, os tempos de cada etapa (só durações), os textos levados ao Bloco de Notas e o modelo de voz.</p>
           <p id="data-path" class="note mono"></p>
           <div class="row start"><button id="data-open">Abrir a pasta de dados</button><button id="win-mic-2">Privacidade do microfone no Windows</button></div>
         </section>
@@ -207,7 +253,7 @@
           <div class="row start"><button id="about-go" class="primary" hidden>Atualizar agora</button></div>
 
           <h3>Onde ele fica</h3>
-          <p>O 2M Listen fica no <b>ícone perto do relógio</b>. Um clique traz esta janela; o botão direito abre o menu, com os mesmos controles. O ponto colorido no ícone mostra o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta; cinza, sem microfone; sem ponto, parado.</p>
+          <p>O 2M Listen fica no <b>ícone perto do relógio</b>. Um clique traz esta janela; o botão direito abre o menu, com os mesmos controles. O ponto colorido no ícone mostra o estado: verde, ouvindo; amarelo, controlando; vermelho, esperando a sua resposta ou alguém no acesso remoto; cinza, sem microfone; sem ponto, parado.</p>
           <p>Fechar esta janela não desliga o assistente. Ela fica por cima dos outros programas só durante a sessão, para Interromper e Encerrar estarem sempre à mão.</p>
 
           <h3>Fechar o programa</h3>
@@ -243,5 +289,6 @@
   <script src="cues.js"></script>
   <script src="settings.js"></script>
   <script src="ui.js"></script>
+  <script src="remote-ui.js"></script>
 </body>
 </html>

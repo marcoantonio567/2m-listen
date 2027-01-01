@@ -43,7 +43,6 @@ const REACH = [
   'Este passo chegou a agir no programa antes de falhar: confira na tela o que ele fez antes de repetir.',
 ];
 const RISK_REACHED = 'Era uma ação de risco: não a repita; diga ao usuário o que aconteceu e deixe que ele decida.';
-const AGAIN = 'Isto já foi feito uma vez neste pedido: permitir faz de novo.';
 
 const SYSTEM = `Você é o assistente de voz do computador Windows do usuário. Você vê a tela e controla mouse e teclado de qualquer programa.
 Fale sempre em português do Brasil, mesmo que a tela, os arquivos ou as ferramentas estejam em outro idioma; explique em português os erros que vierem em inglês.
@@ -1255,16 +1254,19 @@ class Session {
   // Se um passo falha, a mensagem diz até onde ele chegou no programa (REACH) e se era de risco; o que foi de risco fica marcado em done.
   // Se o usuário interrompe, ele e a IA ficam sabendo o que foi feito e o que faltou (stopped).
   async steps(list, check, done) {
+    const asked = this.pending;
+    // de risco: a IA marcou o passo (consequente), ou o botão clicado diz isso (“Enviar”)
+    const risky = (p, now) => !!p.consequente || (p.acao === 'clicar' && gate.isRisky(now.what));
     for (const [i, p] of list.entries()) {
-      const now = this.now = { p, rest: list.slice(i + 1), reach: 0, risky: '', what: '' };
+      const now = this.now = { p, rest: list.slice(i + 1), reach: 0, what: '' };
       const time = this.time;
       if (time) { time.row.passos++; time.stepStart(); }
       try { await this.step(p, i > 0, i < list.length - 1, check); } catch (e) {
         if (e instanceof Stop) { this.stopped(asked, { i, n: list.length }, done, now, list.slice(i + 1)); throw e; }
-        e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message} ${REACH[now.reach]}`;
+        e.message = `Passo ${i + 1} (${p.acao}) não deu certo: ${e.message} ${REACH[now.reach]}${now.reach && risky(p, now) ? ' ' + RISK_REACHED : ''}`;
         throw e;
       } finally { this.now = null; time?.stepDone(); }
-      done.push(this.label(p, now.what));
+      done.push(this.label(p, now.what) + (risky(p, now) ? ' (ação de risco, já feita: não repita)' : ''));
     }
   }
   // um passo em poucas palavras; num clique pelo número, o nome do controle

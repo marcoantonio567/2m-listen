@@ -4,7 +4,7 @@ name: Publicar
 on:
   push:
     branches: [main]
-    paths-ignore: ['README.md', 'test/**'] # não mudam nada para quem usa
+    paths-ignore: ['README.md', 'test/**', 'server/**'] # não mudam nada para quem usa
   workflow_dispatch:
 permissions:
   contents: read

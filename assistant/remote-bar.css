@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; overflow: hidden; background: transparent; color: #f3f4f6; font: 14.5px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; user-select: none; }
+section { position: absolute; top: 0; left: 0; background: #181b20; border-radius: 12px; }
+#ask { width: 460px; padding: 16px 18px; border: 2px solid #e3b350; }
+#ask b { display: block; font-size: 16px; overflow-wrap: anywhere; }
+#ask p { margin: 8px 0 0; color: #c3c8d0; font-size: 13.5px; }
+#ask strong { color: #fff; font-size: 19px; letter-spacing: 1px; white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.row small { flex: 1; color: #9aa1ab; }
+button { font: inherit; color: inherit; background: #1e2228; border: 1px solid #363c46; border-radius: 8px; padding: 6px 16px; cursor: pointer; }
+button:hover { background: #29303a; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible { outline: 2px solid #e0895a; outline-offset: 1px; }
+.primary { background: #e0895a; border-color: #e0895a; color: #1a120c; font-weight: 600; }
+.primary:hover:enabled { background: #f0a37a; }
+.stop { background: #fff; border-color: #fff; color: #a51616; font-weight: 700; }
+.stop:hover { background: #ffe1e1; }
+/* vermelho e sempre à vista: não pode ser confundido com uma mensagem do assistente */
+#on { display: flex; align-items: center; gap: 12px; width: max-content; max-width: 640px; padding: 8px 8px 8px 16px; background: #a51616; border: 2px solid #ff8f8f; }
+#on span { min-width: 0; overflow-wrap: anywhere; }
+#on small { margin-left: 4px; font-variant-numeric: tabular-nums; color: #ffd9d9; }
+#on i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: pulse 1.6s ease-in-out infinite; }
+#on button { flex: none; }
+@keyframes pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #on i { animation: none; } }

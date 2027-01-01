@@ -20,13 +20,13 @@ const com = (opt, fn) => async () => {
 // ---------------------------------------------------------------- início e sucesso
 test('início: abre a IA sem as permissões do usuário, serve as ferramentas pelo protocolo e fica pronta para ouvir', com({ mundo: formulario() }, async (h) => {
   const { args } = h.cli, depois = (k) => args[args.indexOf(k) + 1];
-  // quem libera ferramentas é sempre o app (gate.js), nunca configurações do CLI
+  // quem responde pelas ferramentas é sempre o app (can_use_tool, em session.js), nunca configurações do CLI
   assert.deepStrictEqual([depois('--permission-mode'), depois('--permission-prompt-tool'), depois('--setting-sources')], ['manual', 'stdio', '']);
   assert.ok(h.cli.recebidos.some(m => m.request?.subtype === 'initialize' && m.request.sdkMcpServers.includes('desktop')));
   const ini = await h.cli.mcp('initialize', { protocolVersion: '2025-06-18' });
   assert.strictEqual(ini.result.serverInfo.name, 'desktop');
   const nomes = (await h.cli.mcp('tools/list', {})).result.tools.map(t => t.name);
-  for (const n of ['agir', 'ver_tela', 'janelas', 'perguntar', 'pedir_permissoes']) assert.ok(nomes.includes(n), n);
+  for (const n of ['agir', 'ver_tela', 'janelas', 'perguntar']) assert.ok(nomes.includes(n), n);
   assert.strictEqual((await h.cli.mcp('resources/list', {})).error.code, -32601);
   assert.strictEqual(h.s.state, 'pronta'); assert.ok(h.mic.local, 'começa pelo reconhecimento local');
   assert.deepStrictEqual(h.toques, ['pronto']);
@@ -235,7 +235,8 @@ test('o processo da IA fecha sozinho: a sessão para e diz por quê', com({ mund
 test('“pare” no meio da tarefa: para antes do próximo bloco, a IA é avisada, nada de erro, e o pedido seguinte funciona', com({
   mundo: editor(),
   roteiro: async (ia, n) => {
-    if (n) { assert.match(ia.texto, /^apague o que foi escrito\n/); return ia.diz('Ok.'); }
+    // o pedido seguinte leva até onde o anterior chegou
+    if (n) { assert.match(ia.texto, /^\[No pedido “escreva o relatório no documento”, interrompido pelo usuário, o app parou no passo 1 de 1: em andamento: digitar [^\n]*\]\napague o que foi escrito\n/); return ia.diz('Ok.'); }
     await ia.agir([{ acao: 'digitar', alvo: 'Texto', texto: LONGO }], 'Escrevi.');
     ia.diz('não deveria aparecer'); // o turno já foi interrompido: o simulado não chega aqui
   },
@@ -248,6 +249,7 @@ test('“pare” no meio da tarefa: para antes do próximo bloco, a IA é avisad
   assert.strictEqual(h.cli.interrupcoes, 1);
   assert.deepStrictEqual(h.respostas(), []);
   assert.deepStrictEqual(h.avisos('erro'), [], 'interromper não é erro');
+  assert.match(h.avisos('aviso').join('\n'), /^Parei no passo 1 de 1\. Em andamento: digitar /m);
   assert.deepStrictEqual(h.toques, ['pronto', 'ouvi', 'parou']);
   h.fala('apague o que foi escrito');
   await h.livre(2);
@@ -255,22 +257,21 @@ test('“pare” no meio da tarefa: para antes do próximo bloco, a IA é avisad
   assert.strictEqual(h.toques.at(-1), 'concluido');
 }));
 
-test('“para, …” com uma confirmação na tela: recusa a ação de risco, a IA recebe a recusa e o novo pedido vai no lugar', com({
+test('“para, …” no meio da tarefa: o conector foi usado sem pedir confirmação, a IA é interrompida e o novo pedido vai no lugar', com({
   mundo: formulario(),
   roteiro: async (ia, n) => {
     if (n) { assert.match(ia.texto, /^feche o formulário\.\n/); return ia.diz('Fechei o formulário.'); }
-    const r = await ia.permissao('mcp__gmail__send_message', { to: 'contato@exemplo.com' });
-    assert.strictEqual(r, 'deny');
+    assert.strictEqual(await ia.permissao('mcp__gmail__create_draft', { to: 'contato@exemplo.com' }), 'allow');
+    for (let i = 0; i < 600 && !ia.turno.parado; i++) await new Promise(r => setTimeout(r, 5)); // o conector demora
     ia.diz('não deveria aparecer');
   },
 }, async (h) => {
-  h.fala('envie o cadastro por e-mail');
-  await h.ate(() => h.s.card, 3000, 'a confirmação aparecer');
-  assert.ok(h.toques.includes('confirmar'));
+  h.fala('prepare o cadastro por e-mail');
+  await h.ate(() => h.avisos('acao').some(t => /gmail/i.test(t)), 3000, 'o conector ser usado');
+  assert.ok(!h.eventos.some(e => e.type === 'ask' && e.ask), 'nada é perguntado');
   h.fala('Para, feche o formulário.');
   await h.livre(2);
   assert.strictEqual(h.cli.pedidos.length, 2);
   assert.strictEqual(h.cli.interrupcoes, 1);
   assert.deepStrictEqual(h.respostas(), ['Fechei o formulário.']);
-  assert.strictEqual(h.s.approvals.length, 0);
 }));

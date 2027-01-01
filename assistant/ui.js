@@ -62,10 +62,10 @@ function render() {
 let update = { version: '' };
 function showUpdate() {
   $('update').hidden = !update.version;
-  const busy = state !== 'parada';
+  const busy = state !== 'parada' || !!update.remote;
   if (update.version) {
     $('up-text').textContent = update.updating ? `Atualizando para a versão ${update.version}. O app vai fechar e abrir de novo.`
-      : `O 2M Listen precisa ser atualizado: versão ${update.version} disponível (você usa a ${update.running}).${busy ? ' Encerre a sessão para atualizar.' : ''}`;
+      : `O 2M Listen precisa ser atualizado: versão ${update.version} disponível (você usa a ${update.running}).${busy ? ` Encerre ${update.remote ? 'o acesso remoto' : 'a sessão'} para atualizar.` : ''}`;
     $('up-go').disabled = busy || update.updating;
   }
   $('about-go').hidden = !update.version;
@@ -95,6 +95,7 @@ new ResizeObserver(() => $('tabs').setAttribute('aria-orientation', getComputedS
 const LOADERS = {
   ia: () => Promise.all([loadModels(), loadAgents()]),
   acoes: () => Promise.all([loadShortcuts(), loadCommands(), loadAbout()]),
+  remoto: () => loadRemote(), // remote-ui.js
   privacidade: () => Promise.all([loadContext(), loadAbout()]),
   geral: () => loadAbout(),
 };
@@ -380,9 +381,11 @@ window.assistant.onEvent((ev) => {
     const shown = go(id, { at: ev.command ? '' : ev.at });
     if (ev.focus) (id === 'conversa' ? (state === 'parada' ? $('btn-start') : $('text')) : $('tab-' + id)).focus();
     if (ev.command) shown.then(() => loadCommands(ev.command));
+    else if (ev.focus && ev.at) shown.then(() => { if ($(ev.at)?.matches('form')) $(ev.at).querySelector('input').focus(); }); // um formulário: já pronto para digitar
   }
   else if (ev.type === 'commands') { if (current === 'acoes' && !editing) loadCommands(); }
   else if (ev.type === 'shortcuts') { if (current === 'acoes') loadShortcuts(); }
+  else if (ev.type === 'remote') { if (current === 'remoto') loadRemote(); }
   else if (ev.type === 'settings') loadSettings(); // mudou por fora: “aumente a legenda”, por voz
   else if (ev.type === 'engine') { showEngine(ev.engine); loadSettings(); }
   else if (ev.type === 'models') { loadSettings(); loadModels(); }

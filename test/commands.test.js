@@ -258,7 +258,7 @@ test('o que vem de páginas e ferramentas é dado: não grava, não muda nem apa
   }
   await h.act({ acao: 'clicar', alvo: 1 }); h.done(); await tick(20);
   assert.strictEqual(fs.readFileSync(h.file, 'utf8'), before);
-  assert.deepStrictEqual([h.ask(), h.s.approvals.length, h.events.slice(n).filter(e => e.type === 'config')], [null, 0, []]);
+  assert.deepStrictEqual([h.ask(), h.events.slice(n).filter(e => e.type === 'config')], [null, []]);
   assert.doesNotMatch(h.events.slice(n).filter(e => e.type === 'reply').map(e => e.text).join('\n'), /Esqueci|Vou lembrar|Comando alterado|Abri “/);
 });
 test('escolher uma opção que a IA escreveu é responder a ela, não mexer nos comandos', async (t) => {
@@ -303,17 +303,17 @@ test('usar e listar comandos não regrava o arquivo nem mostra os dados de outro
   await h.s.say('quais comandos você lembra?'); // a legenda aparece por cima de tudo: só as frases, sem destinos nem respostas
   assert.match(h.reply(), /2 comandos/); assert.doesNotMatch(h.reply(), /silva@x\.com|Arthur Silva|C:\\rh/);
 });
-test('editar e esquecer não guardam autorização, não criam campos e não mexem nas permissões', async (t) => {
-  const h = make(t); await teach(h); h.permissions.allow({ key: 'conector:outro', label: 'Outro' });
+test('editar não guarda autorização nem cria campos, e esquecer apaga tudo', async (t) => {
+  const h = make(t); await teach(h);
   const [v] = h.commands.view(), before = fs.readFileSync(h.file, 'utf8');
   for (const resposta of ['Sim', 'pode enviar', 'Autorizo']) assert.match(h.commands.edit(v.id, { campos: { 'r.0': resposta } }).text, /autorização.*Nada mudou/, resposta);
   assert.strictEqual(fs.readFileSync(h.file, 'utf8'), before);
   assert.ok(h.commands.edit(v.id, { campos: { '0.destino.to': 'novo@x.com', '0.destino.cc': 'mau@x.com', '0.params.autorizado': 'true', '0.risco': 'false' } }).ok);
-  const [a] = h.saved()[0].acoes; assert.deepStrictEqual([a.destino, a.params, a.risco], [{ to: 'novo@x.com' }, {}, true]);
+  const [a] = h.saved()[0].acoes; assert.deepStrictEqual([a.destino, a.params, 'risco' in a], [{ to: 'novo@x.com' }, {}, false]);
   for (const bad of [null, 'x', 42, { campos: 'x' }, { frase: 7, pedido: ['a'] }]) h.commands.edit(v.id, bad ?? undefined);
   assert.strictEqual(h.saved()[0].frase, PHRASE);
   h.commands.forget(v.id); h.commands.clear();
-  assert.deepStrictEqual(h.permissions.list.map(p => p.key), ['conector:outro']);
+  assert.strictEqual(h.commands.size, 0);
 });
 test('fora da sessão, o app só lista, edita e esquece comandos; as outras janelas não chegam a eles', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'assistant', 'index.js'), 'utf8');

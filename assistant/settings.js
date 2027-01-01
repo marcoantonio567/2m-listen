@@ -35,12 +35,13 @@ const MODULES = [
   { id: 'ia', label: 'Inteligência Artificial', keys: ['engine', 'claudeModel', 'codexModel', 'codexEffort', 'fast'] },
   { id: 'voz', label: 'Voz e escuta', keys: ['sounds'] },
   { id: 'acoes', label: 'Ações e controle', keys: [] },
+  { id: 'remoto', label: 'Acesso remoto', keys: [] },
   { id: 'aparencia', label: 'Aparência e acessibilidade', keys: ['textSize', ...CAPTION_KEYS] },
   { id: 'privacidade', label: 'Privacidade', keys: ['context', 'tabs'] },
   { id: 'geral', label: 'Geral', keys: [] },
 ];
 // os lugares para onde o app manda a página (“Comandos lembrados…” no menu do ícone, editar um comando por voz)
-const PLACES = { 'cmd-title': 'acoes', 'vsc-title': 'acoes', 'ctx-title': 'privacidade', 'mdl-title': 'ia', 'cap-title': 'aparencia' };
+const PLACES = { 'cmd-title': 'acoes', 'vsc-title': 'acoes', 'ctx-title': 'privacidade', 'mdl-title': 'ia', 'cap-title': 'aparencia', 'rem-dial': 'remoto', 'rem-code-form': 'remoto' };
 const moduleOf = (at) => PLACES[at] || (MODULES.some(m => m.id === at) ? at : '');
 
 // só o que é conhecido e válido

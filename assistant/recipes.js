@@ -1,5 +1,5 @@
 // Receitas: tarefas que já deram certo, repetidas sem consultar o modelo quando o usuário faz o mesmo pedido.
-// Aqui fica só a escolha do que pode virar receita e o arquivo; quem executa (com as mesmas confirmações) é o session.js.
+// Aqui fica só a escolha do que pode virar receita e o arquivo; quem executa é o session.js.
 const fs = require('fs');
 const path = require('path');
 

@@ -59,14 +59,13 @@ test('“fim” não vale se algo falhou, se nada mudou na tela ou fora do modo 
     s.stop();
   }
 });
-test('ação de risco: confirma do mesmo jeito, e o resultado é conferido na tela', async () => {
-  const { s, act, replies, ops } = make();
+test('ação consequente: clica sem pedir confirmação, e o resultado é conferido na tela em vez de encerrar', async () => {
+  const { s, act, replies, ops, events } = make();
   await s.say('clique em enviar');
-  const p = act([{ acao: 'clicar', alvo: 2 }], 'Enviei.');
-  await until(() => s.card);
-  assert.ok(!ops.includes('click'));
-  s.answer(s.card.id, 'uma');
-  assert.match((await p).content.at(-1).text, /Controles/);
+  const r = await act([{ acao: 'clicar', alvo: 2, consequente: true }], 'Enviei.');
+  assert.ok(ops.includes('click'));
+  assert.ok(!events.some(e => e.approval), 'nenhuma confirmação');
+  assert.match(r.content.at(-1).text, /Controles/);
   assert.deepStrictEqual(replies(), []); assert.strictEqual(s.state, 'trabalhando');
   s.stop();
 });

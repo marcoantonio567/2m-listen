@@ -1,26 +1,43 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; }
+/* --cap: o tamanho da legenda escolhido em Aparência e acessibilidade (1 = 100%). Tudo abaixo é em em, para crescer junto */
+:root { --cap: 1; }
 /* a janela fica do tamanho do cartão; se não couber na tela, o cartão rola */
 #card {
-  position: absolute; top: 0; left: 0; width: 400px; max-height: 100vh; overflow-y: auto; color-scheme: dark;
-  display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 12px;
-  color: #eef0f3; background: #181b20; border: 1px solid #e0895a; border-radius: 12px;
-  font: 14.5px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  position: absolute; top: 0; left: 0; width: 27.6em; max-height: 100vh; overflow-y: auto; color-scheme: dark;
+  display: flex; flex-direction: column; gap: .55em; margin: 0; padding: .83em;
+  color: #eef0f3; background: #181b20; border: 1px solid #e0895a; border-radius: .83em;
+  font: calc(14.5px * var(--cap)) / 1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
 }
 #card > * { flex: none; }
-#heard { margin: 0; padding: 6px 10px; background: #1e2228; border-radius: 8px; overflow-wrap: anywhere; }
-small { color: #9aa1ab; font-size: 12px; }
-#options { display: flex; flex-direction: column; gap: 6px; }
-button, input { font: inherit; color: inherit; background: #1e2228; border: 1px solid #4a525f; border-radius: 8px; padding: 7px 10px; }
+#heard { margin: 0; padding: .4em .7em; background: #1e2228; border-radius: .55em; overflow-wrap: anywhere; }
+small { color: #9aa1ab; font-size: .83em; }
+#options { display: flex; flex-direction: column; gap: .4em; }
+button, input { font: inherit; color: inherit; background: #1e2228; border: 1px solid #4a525f; border-radius: .55em; padding: .48em .7em; }
 button { cursor: pointer; }
 button:hover { background: #333a45; }
 button:focus-visible, input:focus-visible { outline: 2px solid #e0895a; outline-offset: 1px; }
-#options button { display: flex; gap: 10px; text-align: left; overflow-wrap: anywhere; }
+#options button { display: flex; gap: .7em; text-align: left; overflow-wrap: anywhere; }
 #options button span { min-width: 0; }
-#options button i { flex: none; width: 20px; font-style: normal; font-weight: 700; text-align: center; color: #f0a37a; }
-.row { display: flex; align-items: center; gap: 8px; }
+#options button i { flex: none; width: 1.4em; font-style: normal; font-weight: 700; text-align: center; color: #f0a37a; }
+.row { display: flex; align-items: center; gap: .55em; }
 .row input { flex: 1; min-width: 0; background: #13161a; }
 .row small { flex: 1; }
 #send { background: #e0895a; border-color: #e0895a; color: #1a120c; font-weight: 600; }
 #send:hover { background: #f0a37a; }
+
+/* alto contraste escolhido no app */
+.contrast #card { color: #fff; background: #000; border: 2px solid #fff; }
+.contrast #heard, .contrast button, .contrast input, .contrast .row input { color: #fff; background: #000; border: 2px solid #fff; }
+.contrast small { color: #fff; }
+.contrast #options button i { color: #ffd400; }
+.contrast button:hover { background: #333; }
+.contrast #send, .contrast #send:hover { color: #000; background: #ffd400; border-color: #ffd400; }
+.contrast button:focus-visible, .contrast input:focus-visible { outline: 3px solid #ffd400; }
+
+/* alto contraste do Windows */
+@media (forced-colors: active) {
+  #card { border: 2px solid CanvasText; }
+  button, input { border: 1px solid ButtonText; }
+}

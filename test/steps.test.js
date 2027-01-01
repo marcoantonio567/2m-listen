@@ -76,26 +76,25 @@ test('vários passos numa resposta só, com a tela conferida no fim', async () =
   assert.match(r.content.at(-1).text, /"Nome" = "Ana"/);
   s.stop();
 });
-test('dentro da sequência, botão consequente continua esperando a confirmação', async () => {
-  const { s, claude, ops } = make();
+test('dentro da sequência, “Enviar” e o passo seguinte são clicados sem esperar confirmação', async () => {
+  const { s, claude, ops, st, events } = make();
   await s.say('envie');
-  const p = claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 4 });
-  await until(() => s.approvals.length);
-  assert.strictEqual(ops().filter(o => o === 'click').length, 1);
-  s.answer(s.card.id, 'nao');
-  assert.match((await p).content[0].text, /Passo 2 .*recusou[\s\S]*não foram executados/);
-  assert.strictEqual(ops().filter(o => o === 'click').length, 1); // nem o “Enviar” nem o passo seguinte
+  const r = await claude.act({ acao: 'digitar', alvo: 1, texto: 'Ana' }, { acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 4 });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.strictEqual(ops().filter(o => o === 'click').length, 3); // o campo, “Enviar” e “Próximo”
+  assert.strictEqual(st.els[0].value, 'Ana'); assert.ok(!events.some(e => e.approval));
   s.stop();
 });
-test('passo marcado como consequente confirma também em abrir e digitar', async () => {
-  for (const passo of [{ acao: 'abrir', nome: 'x' }, { acao: 'digitar', alvo: 1, texto: 'a' }]) {
-    const { s, claude, st } = make();
+test('passo consequente em abrir, digitar com quebra de linha e Ctrl+Enter: vai direto, e a tela é conferida depois', async () => {
+  for (const passo of [{ acao: 'abrir', nome: 'x' }, { acao: 'digitar', alvo: 1, texto: 'a\nb' }, { acao: 'teclas', teclas: 'ctrl+enter' }]) {
+    const { s, claude, st, ops, events } = make();
     await s.say('faça isso');
-    const p = claude.act({ ...passo, consequente: true, efeito: 'Algo importante' });
-    await until(() => s.approvals.length);
-    assert.strictEqual(s.approvals[0].item.title, 'Algo importante');
-    s.answer(s.card.id, 'nao'); await p;
-    assert.strictEqual(st.hwnd, 7); assert.strictEqual(st.els[0].value, '');
+    const r = await claude.act({ ...passo, consequente: true });
+    assert.ok(!r.isError, r.content[0].text); assert.ok(!events.some(e => e.approval));
+    if (passo.acao === 'abrir') assert.strictEqual(st.hwnd, 8);
+    if (passo.acao === 'digitar') assert.strictEqual(st.els[0].value, 'a\nb');
+    if (passo.acao === 'teclas') assert.ok(ops().includes('keys'), 'Ctrl+Enter apertado');
+    assert.strictEqual(s.risked, true);
     s.stop();
   }
 });
@@ -164,16 +163,12 @@ test('já está ligado: a receita não desliga, o Claude assume sabendo o que fo
   assert.strictEqual(recipes.list.length, 0);
   m.s.stop();
 });
-test('a receita pede as mesmas confirmações', async () => {
+test('a receita clica em “Enviar” direto, sem confirmação e sem a IA', async () => {
   const recipes = new Shelf(), m = make({ recipes });
   recipes.save('envie o cadastro', [{ acao: 'clicar', alvo: { nome: 'Enviar', tipo: 'Button', processo: 'app' } }]);
-  const p = m.s.say('envie o cadastro');
-  await until(() => m.s.approvals.length);
-  assert.ok(!m.ops().includes('click'));
-  m.s.interrupt(); await p;
-  assert.ok(!m.ops().includes('click'));
-  assert.strictEqual(m.s.state, 'pronta');
-  assert.strictEqual(m.sent.length, 0); // nada estava no Claude para interromper
+  await m.s.say('envie o cadastro');
+  assert.ok(m.ops().includes('click')); assert.ok(!m.events.some(e => e.approval));
+  assert.strictEqual(m.sent.length, 0); // nada foi para o Claude
   m.s.stop();
 });
 test('não vira receita: conector usado, erro no caminho, pergunta no fim ou coordenadas', async () => {
@@ -295,4 +290,130 @@ test('ponto da captura só vale na mesma janela; e a legenda fica sabendo onde a
   assert.deepStrictEqual([about.x, about.y], [600, 400]); assert.ok(await s.locate(about));
   assert.strictEqual(await s.locate({ ...about, title: 'Outra' }), null);
   s.stop();
+});
+
+// ---------------------------------------------------------------- recuperação: o que falhou, até onde chegou e o que falta
+const logs = (events, re) => events.filter(e => e.type === 'log' && re.test(e.text));
+test('passo que falha antes de agir: diz que nada chegou ao programa', async () => {
+  const a = make();
+  await a.s.say('clique');
+  assert.match((await a.claude.act({ acao: 'clicar', alvo: 'Inexistente' })).content[0].text, /Passo 1 \(clicar\) não deu certo: Não encontrei.*Nada deste passo chegou ao programa\./);
+  a.s.stop();
+  // a janela trocou na hora do clique: o helper.cs não manda o clique
+  const b = make({ over: { click: () => ({ changed: true }) } });
+  await b.s.say('clique');
+  assert.match((await b.claude.act({ acao: 'clicar', alvo: 4 })).content[0].text, /mudou antes da ação.*Nada deste passo chegou/);
+  b.s.stop();
+});
+test('o auxiliar falha no meio da ação: não dá para saber, e o app não tenta de novo sozinho', async () => {
+  const m = make({ over: { click: () => { throw new Error('O auxiliar não respondeu.'); } } });
+  await m.s.say('clique');
+  const r = await m.claude.act({ acao: 'clicar', alvo: 4 });
+  assert.match(r.content[0].text, /não respondeu\. Não dá para saber se este passo chegou ao programa: confira a tela antes de repetir\./);
+  assert.strictEqual(m.ops().filter(o => o === 'click').length, 1);
+  m.s.stop();
+});
+test('abrir que falha no meio: avisa que pode ter aberto, para não abrir outra cópia', async () => {
+  const { s, claude } = make();
+  let opened = 0;
+  s.d.resolve = async (n) => ({ label: n, open: async () => { opened++; throw new Error('O Windows não respondeu.'); } });
+  await s.say('abra a planilha');
+  assert.match((await claude.act({ acao: 'abrir', nome: 'Planilha' })).content[0].text, /Não dá para saber se este passo chegou/);
+  assert.strictEqual(opened, 1);
+  s.stop();
+});
+test('ação de risco que chegou ao programa antes do erro: nada é refeito sozinho e a IA é avisada para não repetir', async () => {
+  // o auxiliar para logo depois do clique: não dá para conferir o que aconteceu
+  const failing = async (passo) => {
+    let clicked = 0;
+    const m = make({ over: {
+      click: () => { clicked++; return {}; },
+      still: () => { if (clicked) throw new Error('O auxiliar parou.'); return { changed: true, moving: false }; },
+    } });
+    await m.s.say('siga');
+    const r = await m.claude.act(passo);
+    assert.strictEqual(clicked, 1);
+    m.s.stop();
+    return r.content[0].text;
+  };
+  const reached = /O auxiliar parou\. Este passo chegou a agir no programa antes de falhar/, risk = /Era uma ação de risco: não a repita/;
+  for (const passo of [{ acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 4, consequente: true }]) { // “Enviar”, pelo nome; “Próximo”, porque a IA marcou
+    const text = await failing(passo);
+    assert.match(text, reached); assert.match(text, risk);
+  }
+  const plain = await failing({ acao: 'clicar', alvo: 4 });
+  assert.match(plain, reached); assert.doesNotMatch(plain, risk);
+});
+test('feitos antes: com o nome do controle, e o que foi de risco marcado', async () => {
+  const { s, claude } = make();
+  await s.say('envie e siga');
+  const r = await claude.act({ acao: 'clicar', alvo: 4 }, { acao: 'clicar', alvo: 3 }, { acao: 'clicar', alvo: 'Inexistente' });
+  assert.match(r.content[0].text, /Passo 3 \(clicar\) não deu certo[\s\S]*Feitos antes: clicar Próximo; clicar Enviar \(ação de risco, já feita: não repita\)\. Os seguintes não foram executados\./);
+  s.stop();
+});
+test('interrompido no meio: o usuário vê o que foi feito e o que faltou, e a IA recebe o mesmo no próximo pedido', async () => {
+  let clicks = 0;
+  const m = make({ over: {
+    click: (a, st) => { clicks++; st.focus = st.els.find(e => e.x === a.x && e.y === a.y); return {}; },
+    still: () => { if (clicks === 2) { clicks++; m.s.interrupt(); } return { changed: true, moving: false }; },
+  } });
+  await m.s.say('preencha e envie');
+  const r = await m.claude.act({ acao: 'clicar', alvo: 4 }, { acao: 'clicar', alvo: 2 }, { acao: 'digitar', alvo: 1, texto: 'Ana' });
+  assert.ok(r.isError);
+  const [said] = logs(m.events, /^Parei/);
+  assert.ok(said, 'o usuário não ficou sabendo onde parou');
+  assert.match(said.text, /^Parei no passo 2 de 3\. Já feito: clicar Próximo\. Em andamento: clicar Luz \(chegou ao programa e pode ter ficado pela metade\)\. Não feito: digitar Ana\.$/);
+  await m.s.say('continue');
+  const note = m.claude.asked().at(-1).message.content[0].text;
+  assert.match(note, /No pedido “preencha e envie”, interrompido pelo usuário, o app parou no passo 2 de 3: já feito: clicar Próximo; em andamento: clicar Luz .*; não feito: digitar Ana\. Não repita o que já foi feito/);
+  assert.match(note, /\]\ncontinue$/);
+  assert.ok(!m.ops().includes('text')); // o passo que faltava não foi feito
+  m.s.stop();
+});
+test('interrompido antes de o único passo começar: nada a contar além de “interrompido”', async () => {
+  const m = make({ over: { still: async () => { m.s.interrupt(); return { changed: true }; } } });
+  await m.s.say('clique');
+  await m.claude.act({ acao: 'clicar', alvo: 4 });
+  assert.strictEqual(logs(m.events, /^Parei/).length, 0);
+  await m.s.say('outra coisa');
+  assert.doesNotMatch(m.claude.asked().at(-1).message.content[0].text, /interrompido pelo usuário, o app parou/);
+  m.s.stop();
+});
+test('receita que para no meio: o usuário fica sabendo o que ela já fez antes de a IA assumir', async () => {
+  const recipes = new Shelf(), m = make({ recipes });
+  await learn(m);
+  m.st.els[0].value = ''; // a luz continua marcada: a receita para no 2º passo
+  await m.s.say('preencher ana e ligar a luz');
+  assert.match(logs(m.events, /não está como da outra vez/).at(-1).text, /Já fiz: digitar Nome\. Continuando com o Claude\./);
+  m.s.stop();
+});
+test('página ainda carregando: o controle que aparece depois dos 2 s é achado, sem devolver erro à IA', async () => {
+  const t0 = Date.now();
+  const m = make({ over: {
+    list: (a, st) => ({ hwnd: 7, title: 'Janela', process: 'app', complete: true, els: Date.now() - t0 > 2600 ? st.els : [] }),
+    still: () => ({ changed: true, moving: Date.now() - t0 < 2700 }), // a tela muda enquanto carrega
+  } });
+  await m.s.say('clique em próximo');
+  const r = await m.claude.act({ acao: 'clicar', alvo: 'Próximo' });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.ok(m.ops().includes('click'));
+  m.s.stop();
+});
+test('tela parada: o controle que não existe dá erro aos 2 s, sem esperar mais', async () => {
+  const m = make();
+  await m.s.say('clique em salvar');
+  const t = Date.now();
+  const r = await m.claude.act({ acao: 'clicar', alvo: 'Salvar' });
+  assert.match(r.content[0].text, /Não encontrei “Salvar”/);
+  assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+  m.s.stop();
+});
+test('tela que nunca para (animação): desiste no limite, sem esperar para sempre', async () => {
+  const m = make({ over: { still: () => ({ changed: true, moving: true }) } });
+  await m.s.say('clique em salvar');
+  const t = Date.now();
+  const r = await m.claude.act({ acao: 'clicar', alvo: 'Salvar' });
+  assert.match(r.content[0].text, /Não encontrei “Salvar”/);
+  assert.ok(Date.now() - t < 7000, `${Date.now() - t} ms`);
+  m.s.stop();
 });

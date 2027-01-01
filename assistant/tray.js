@@ -9,8 +9,8 @@ const LOOK = { // cor do ponto (R, G, B) e o que o ícone diz com o mouse em cim
   pronta: [[87, 184, 132], 'ouvindo: pode falar'], trabalhando: [[227, 179, 80], 'controlando o computador'], espera: [[224, 99, 99], 'esperando a sua resposta'],
   remoto: [[255, 59, 59], 'alguém está controlando este computador pelo acesso remoto'],
 };
-// s: { state, mic, approval }; asking: há uma pergunta na tela; controlled: alguém está no acesso remoto
-const lookOf = (s, asking, controlled) => (controlled ? 'remoto' : s.approval || asking ? 'espera' : s.state === 'pronta' && !s.mic ? 'mudo' : s.state);
+// s: { state, mic }; asking: há uma pergunta na tela; controlled: alguém está no acesso remoto
+const lookOf = (s, asking, controlled) => (controlled ? 'remoto' : asking ? 'espera' : s.state === 'pronta' && !s.mic ? 'mudo' : s.state);
 
 function image(look) {
   const icon = nativeImage.createFromPath(path.join(__dirname, '..', 'icon.ico')).resize({ width: SIZE, height: SIZE, quality: 'best' }), color = LOOK[look][0];

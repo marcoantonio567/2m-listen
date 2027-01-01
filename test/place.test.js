@@ -65,3 +65,17 @@ test('muda de tamanho sem sair do lugar; só procura outro se passou a cobrir al
   const target = { x: 900, y: 500, width: 100, height: 30 }, near = choose(MSG, AREA, { target });
   assert.ok(!over(stay(near.place, { width: 480, height: 300 }, AREA), target));
 });
+test('legenda num lugar fixo: sempre embaixo ou em cima, sem ir para o lado do elemento; tomado, vai para onde couber', () => {
+  const target = { x: 900, y: 500, width: 100, height: 30 };
+  const low = choose(MSG, AREA, { target, row: 'baixo' }).rect, high = choose(MSG, AREA, { target, row: 'cima' }).rect;
+  assert.ok(low.y + low.height > AREA.height - 40, 'embaixo: ' + JSON.stringify(low)); assert.ok(high.y < 40, 'em cima: ' + JSON.stringify(high));
+  assert.strictEqual(low.x, Math.round((AREA.width - MSG.width) / 2), 'no centro');
+  assert.ok(inside(low, AREA) && inside(high, AREA));
+  // com conteúdo no centro de baixo, continua embaixo, num canto
+  const side = choose(MSG, AREA, { row: 'baixo', map: screenWith({ x: 600, y: 900, width: 700, height: 180 }) }).rect;
+  assert.ok(side.y > 900 && (side.x + side.width <= 600 || side.x >= 1300), JSON.stringify(side));
+  // a faixa de baixo inteira tomada por outra janela do assistente: vai para outro lugar, sem cobri-la
+  const card = { x: 0, y: 860, width: 1920, height: 180 }, away = choose(MSG, AREA, { row: 'baixo', others: [card] }).rect;
+  assert.ok(away && !over(away, card), JSON.stringify(away));
+  assert.deepStrictEqual(choose(MSG, AREA, { target, row: '' }), choose(MSG, AREA, { target }), 'automática: como sempre');
+});

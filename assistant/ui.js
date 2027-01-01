@@ -1,8 +1,12 @@
+// A janela do 2M Listen: a conversa e as configurações em módulos (settings.js) e os controles da sessão sempre à vista.
+// As preferências ficam num rascunho até Salvar; o que é ação (esquecer, apagar) vale na hora, com um segundo clique quando apaga tudo.
 const $ = (id) => document.getElementById(id);
 const act = (name, ...args) => window.assistant.do(name, ...args);
 const LABEL = { parada: 'Assistente parado', iniciando: 'Iniciando…', pronta: 'Sessão ativa', trabalhando: 'Controlando o computador' };
+const ENGINE_NAME = { claude: 'Claude', codex: 'Codex' };
 
-let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, sounds = true, approval = null, asking = false;
+let state = 'parada', stopping = false, interruptedAt = 0, mic = false, micNote = '', hearing = false, sounds = true, asking = false;
+let claudeModels = [], keys = [];
 
 // ------------------------------------------------------------ registro
 function add(kind, text) {
@@ -37,17 +41,14 @@ async function play(name) {
   } catch {} // sem saída de som, as mensagens na tela continuam
 }
 
-// ------------------------------------------------------------ qual IA (só dá para trocar com a sessão parada)
-const engines = [...document.querySelectorAll('#engine button')];
 function showEngine(engine) {
-  for (const b of engines) { const on = b.dataset.engine === engine; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }
-  for (const el of document.querySelectorAll('.ai')) el.textContent = { claude: 'Claude', codex: 'Codex' }[engine];
+  for (const el of document.querySelectorAll('.ai')) el.textContent = ENGINE_NAME[engine] || 'Claude';
 }
 
 // ------------------------------------------------------------ estado
 function render() {
   document.body.dataset.state = state;
-  $('status').textContent = approval ? 'Aguardando sua confirmação' : asking ? 'Aguardando sua resposta' : state === 'pronta' ? (mic ? micNote || (hearing ? 'Ouvindo você…' : 'Ouvindo: pode falar') : 'Sessão ativa, microfone desligado') : LABEL[state];
+  $('status').textContent = asking ? 'Aguardando sua resposta' : state === 'pronta' ? (mic ? micNote || (hearing ? 'Ouvindo você…' : 'Ouvindo: pode falar') : 'Sessão ativa, microfone desligado') : LABEL[state];
   document.body.classList.toggle('mic', mic);
   $('btn-mic').classList.toggle('on', mic);
   $('btn-mic').setAttribute('aria-pressed', mic);
@@ -61,85 +62,179 @@ function render() {
 let update = { version: '' };
 function showUpdate() {
   $('update').hidden = !update.version;
-  if (!update.version) return;
   const busy = state !== 'parada' || !!update.remote;
-  $('up-text').textContent = update.updating ? `Atualizando para a versão ${update.version}. O app vai fechar e abrir de novo.`
-    : `O 2M Listen precisa ser atualizado: versão ${update.version} disponível (você usa a ${update.running}).${busy ? ` Encerre ${update.remote ? 'o acesso remoto' : 'a sessão'} para atualizar.` : ''}`;
-  $('up-go').disabled = busy || update.updating;
+  if (update.version) {
+    $('up-text').textContent = update.updating ? `Atualizando para a versão ${update.version}. O app vai fechar e abrir de novo.`
+      : `O 2M Listen precisa ser atualizado: versão ${update.version} disponível (você usa a ${update.running}).${busy ? ` Encerre ${update.remote ? 'o acesso remoto' : 'a sessão'} para atualizar.` : ''}`;
+    $('up-go').disabled = busy || update.updating;
+  }
+  $('about-go').hidden = !update.version;
+  $('about-go').disabled = busy || !!update.updating;
+  $('about-update').textContent = update.version ? $('up-text').textContent : 'Nenhuma versão nova encontrada. O app confere ao abrir e a cada 30 minutos.';
 }
-function showApproval(a) {
-  if (a?.id === approval?.id) return;
-  approval = a;
-  $('approval').hidden = !a;
-  if (!a) return;
-  const n = a.items.length, risk = a.items.filter(i => !i.always).length;
-  $('ap-title').textContent = n > 1 ? `Confirme ${n} ações antes de continuar${risk ? ` (${risk} de risco)` : ''}` : 'Confirme antes de continuar';
-  $('ap-list').replaceChildren(...a.items.map(({ title, detail, always }) => {
-    const li = document.createElement('li'), b = document.createElement('b'), pre = document.createElement('pre'), span = document.createElement('span');
-    b.textContent = title; pre.textContent = detail;
-    span.textContent = always ? 'Permitir sempre libera: ' + always : 'Ação de risco: sempre pede confirmação';
-    span.classList.toggle('risk', !always);
-    li.append(b, pre, span);
-    return li;
-  }));
-  $('ap-later').textContent = a.later.length ? 'Ainda vão pedir confirmação na hora: ' + a.later.join('; ') : '';
-  $('ap-yes').textContent = n > 1 ? `Permitir tudo (${n})` : 'Permitir uma vez';
-  $('ap-always').hidden = !a.items.some(i => i.always);
-  // evita aceitar sem querer um clique que já estava a caminho
-  $('ap-yes').disabled = $('ap-always').disabled = true;
-  setTimeout(() => { if (approval === a) $('ap-yes').disabled = $('ap-always').disabled = false; }, 700);
-  showKeys();
-}
-// O cartão da confirmação, sozinho na tela: diz ao app o tamanho de que precisa
-function measure() {
-  if (!document.body.classList.contains('card') || !approval) return;
-  document.body.classList.add('measure');
-  const r = $('panel').getBoundingClientRect();
-  document.body.classList.remove('measure');
-  act('size', r.width, r.height);
-}
-// Enter e Esc só respondem com a confirmação ativa (approve-keys.js). Ela não toma o foco ao aparecer: o usuário clica nela ou no ícone.
-// Ctrl+Alt+O permite de qualquer programa (evento “allow”).
-const inCard = () => document.hasFocus() && $('approval').contains(document.activeElement);
-const cardButton = () => document.activeElement.closest('button');
-function showKeys() {
-  const on = !!approval && inCard();
-  $('approval').classList.toggle('active', on);
-  $('ap-keys').textContent = `Ctrl+Alt+O: ${$('ap-yes').textContent}` + (on ? ` · Enter: ${(cardButton() || $('ap-yes')).textContent} · Esc: Recusar` : '');
-
-}
-// ------------------------------------------------------------ configurações: modelo e esforço (models.js)
+// ------------------------------------------------------------ módulos (settings.js)
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
 const when = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-let asked = false; // já tentou buscar a lista sozinho nesta abertura do app
-function tell(r) { if (!r) return; $('mdl-msg').textContent = r.text; $('mdl-msg').classList.toggle('bad', !r.ok); }
-// troca os botões sem perder o foco do teclado
-function picks(box, list) {
-  const at = [...box.children].indexOf(document.activeElement);
-  box.replaceChildren(...list.map(({ label, text, on, off, choose }) => {
-    const b = el('button');
-    b.append(el('b', label), el('small', text)); b.setAttribute('aria-pressed', !!on); b.disabled = !!off;
-    b.onclick = async () => tell(await act('chooseModel', choose));
-    return b;
-  }));
-  if (at >= 0) box.children[at]?.focus();
+let current = '', lastSettings = 'ia';
+const tabs = MODULES.map((m) => {
+  const b = el('button');
+  b.id = 'tab-' + m.id; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'view-' + m.id); b.dataset.module = m.id;
+  b.append(el('span', m.label));
+  b.onclick = () => go(m.id);
+  b.onkeydown = (e) => {
+    const i = navKey(e.key, MODULES.indexOf(m), MODULES.length);
+    if (i < 0) return;
+    e.preventDefault(); go(MODULES[i].id, { focus: true });
+  };
+  return b;
+});
+$('tabs').replaceChildren(...tabs);
+// a lista fica de lado na janela larga e no alto na estreita (ui.css)
+new ResizeObserver(() => $('tabs').setAttribute('aria-orientation', getComputedStyle($('tabs')).flexDirection === 'row' ? 'horizontal' : 'vertical')).observe($('panel'));
+
+const LOADERS = {
+  ia: () => Promise.all([loadModels(), loadAgents()]),
+  acoes: () => Promise.all([loadShortcuts(), loadCommands(), loadAbout()]),
+  remoto: () => loadRemote(), // remote-ui.js
+  privacidade: () => Promise.all([loadContext(), loadAbout()]),
+  geral: () => loadAbout(),
+};
+// at: o id de um título para onde rolar; focus: levar o teclado à aba
+function go(id, { focus = false, at = '' } = {}) {
+  if (!MODULES.some(m => m.id === id)) id = 'conversa';
+  const changed = id !== current;
+  current = id;
+  if (id !== 'conversa') lastSettings = id;
+  for (const t of tabs) { const on = t.dataset.module === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; }
+  for (const m of MODULES) $('view-' + m.id).hidden = m.id !== id;
+  document.body.classList.toggle('settings', id !== 'conversa');
+  const tab = $('tab-' + id);
+  if (focus) tab.focus();
+  tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (id !== 'acoes') editing = '';
+  if (id === 'conversa') $('log').scrollTop = $('log').scrollHeight;
+  else if (changed && !at) $('view-' + id).scrollTop = 0;
+  return Promise.resolve(LOADERS[id]?.()).then(() => { if (at) $(at)?.scrollIntoView({ block: 'start' }); });
 }
+
+// ------------------------------------------------------------ rascunho: Salvar e Cancelar
+const draft = new Draft({});
+const MODEL_KEYS = ['engine', 'claudeModel', 'codexModel', 'codexEffort', 'fast'];
+function tell(r) { if (!r) return; $('mdl-msg').textContent = r.text || ''; $('mdl-msg').classList.toggle('bad', !r.ok); }
+async function loadSettings() { draft.sync(await act('settings')); renderDraft(); }
+function change(key, v) {
+  if (!draft.set(key, v)) return;
+  renderDraft();
+  if (MODEL_KEYS.includes(key)) loadModels();
+}
+function applyScale() {
+  document.documentElement.style.setProperty('--scale', String((draft.value('textSize') || 100) / 100)); // dá para ver antes de salvar
+}
+// Rádios de verdade: as setas escolhem dentro do grupo e o leitor de tela diz qual está marcado. Redesenha sem perder o foco do teclado.
+function radios(box, name, list, pick) {
+  const f = document.activeElement, keep = f && box.contains(f) ? f.value : null;
+  box.replaceChildren(box.querySelector('legend'), ...list.map((o) => {
+    const label = el('label', '', 'pick' + (o.unsaved ? ' unsaved' : '')), input = document.createElement('input'), span = el('span');
+    input.type = 'radio'; input.name = name; input.value = o.value; input.checked = !!o.on; input.disabled = !!o.off;
+    input.onchange = () => { if (input.checked) pick(o.value); };
+    span.append(el('b', o.label));
+    if (o.text) span.append(el('small', o.text, o.bad ? 'bad' : ''));
+    label.append(input, span);
+    return label;
+  }));
+  if (keep !== null) [...box.querySelectorAll('input')].find(i => i.value === keep)?.focus();
+}
+const checks = [['fast', 'fast'], ['sounds', 'sounds'], ['ctx', 'context'], ['ctx-tabs', 'tabs'], ['cap-contrast', 'captionContrast']];
+// as opções de uma preferência, com a marca de “não salvo” na escolhida
+const options = (key, list) => list.map(([value, label, text = '']) => ({ value: String(value), label, text, on: draft.value(key) === value, unsaved: draft.value(key) === value && draft.changed(key) }));
+const PLACE_LABELS = { auto: ['Automática', 'Onde tapa menos conteúdo, ao lado do elemento de que fala.'], baixo: ['Sempre embaixo', 'No centro, na parte de baixo da tela.'], cima: ['Sempre em cima', 'No centro, na parte de cima da tela.'] };
+const TIME_TEXTS = { 1: 'padrão', 0: 'some só no × ou com um pedido novo' };
+function renderCaption() {
+  radios($('cap-sizes'), 'legenda', options('captionSize', CAPTION_SIZES.map(n => [n, `${n}%`, n === 100 ? 'padrão' : ''])), v => change('captionSize', Number(v)));
+  radios($('cap-times'), 'tempo', options('captionTime', CAPTION_TIMES.map(t => [t, timeLabel(t), TIME_TEXTS[t] || ''])), v => change('captionTime', Number(v)));
+  radios($('cap-places'), 'posicao', options('captionPlace', CAPTION_PLACES.map(p => [p, ...PLACE_LABELS[p]])), v => change('captionPlace', v));
+  $('cap-preview').style.setProperty('--cap', String((draft.value('captionSize') || 100) / 100));
+  $('cap-preview').classList.toggle('contrast', !!draft.value('captionContrast'));
+}
+function renderDraft() {
+  for (const [id, key] of checks) { $(id).checked = !!draft.value(key); $(id).closest('label').classList.toggle('unsaved', draft.changed(key)); }
+  $('ctx-tabs').disabled = !draft.value('context') && !draft.value('tabs');
+  radios($('sizes'), 'tamanho', TEXT_SIZES.map(n => ({ value: String(n), label: `${n}%`, text: n === 100 ? 'padrão' : '', on: draft.value('textSize') === n, unsaved: draft.value('textSize') === n && draft.changed('textSize') })), v => change('textSize', Number(v)));
+  renderCaption();
+  radios($('claude-models'), 'claude', claudeModels.map(([id, label]) => ({ value: id, label, on: draft.value('claudeModel') === id, unsaved: draft.value('claudeModel') === id && draft.changed('claudeModel') })), v => change('claudeModel', v));
+  renderAgents();
+  applyScale();
+  for (const t of tabs) {
+    const n = draft.count(t.dataset.module);
+    t.querySelector('.badge')?.remove();
+    if (n) { const b = el('span', String(n), 'badge'); b.setAttribute('aria-label', n > 1 ? `${n} alterações não salvas` : '1 alteração não salva'); t.append(b); }
+  }
+  const n = draft.dirty;
+  document.body.classList.toggle('dirty', !!n);
+  $('dirty').textContent = n ? (n > 1 ? `${n} alterações não salvas` : '1 alteração não salva') : 'Nenhuma alteração por salvar';
+  $('save').disabled = $('cancel').disabled = !n;
+}
+async function save() {
+  if (!draft.dirty) return true;
+  $('save').disabled = true;
+  const r = await act('saveSettings', draft.changes());
+  draft.commit(r.saved, r.failed);
+  sounds = r.saved.sounds; showEngine(r.saved.engine);
+  tell(r); render(); renderDraft(); loadModels();
+  if (current === 'privacidade') loadContext();
+  return r.ok;
+}
+function cancel() {
+  if (!draft.dirty) return;
+  draft.discard(); renderDraft(); loadModels();
+  tell({ ok: true, text: 'Alterações descartadas.' });
+}
+// fechar com alterações não salvas: pergunta antes
+function showLeaving(on) {
+  $('leaving').hidden = !on;
+  document.body.classList.toggle('leaving', on);
+  if (on) $('leave-save').focus();
+}
+function closeWindow() {
+  if (draft.dirty) { if ($('leaving').hidden) showLeaving(true); return; }
+  act('open', false);
+}
+
+// ------------------------------------------------------------ Inteligência Artificial: agentes, modelo e esforço (models.js)
+let asked = false; // já tentou buscar a lista sozinho nesta abertura do app
+let agentList = [];
+async function loadAgents(again = false) { agentList = await act('agents', again); renderAgents(); }
+function renderAgents() {
+  const who = { claude: 'Claude, da Anthropic', codex: 'Codex, da OpenAI' };
+  radios($('agents'), 'ia', agentList.map(a => ({
+    value: a.id, label: who[a.id] || a.label, bad: !a.found, on: draft.value('engine') === a.id, unsaved: draft.value('engine') === a.id && draft.changed('engine'),
+    text: a.found ? `Programa “${a.id}” encontrado: ${a.path}` : `Programa “${a.id}” não encontrado neste computador. Instale-o e entre na sua conta para usar esta IA.`,
+  })), v => change('engine', v));
+}
+const draftChoice = () => Object.fromEntries(MODEL_KEYS.map(k => [k, draft.value(k)]));
 async function loadModels() {
-  const v = await act('models');
-  $('fast').checked = v.fast;
+  const v = await act('models', draftChoice());
   $('using').textContent = (v.fast ? '⚡ ' : '') + v.line + (v.swapped ? ' · trocado no último pedido' : '');
-  if ($('config').hidden) return;
+  if (current !== 'ia') return;
   const r = v.report, seen = r.none ? 'não informado (nenhum pedido ainda)' : r.confirmed;
   const rows = [['IA', r.ia], ['Solicitado', r.asked], r.later && ['Depois', r.later], ['Padrão', r.standard], v.engine === 'codex' && ['Na sessão', r.session], ['Confirmado', seen, r.fallback], ['Fonte', r.source || 'nenhum evento confirmou'], r.at && ['Pedido de', r.at]].filter(Boolean);
   $('mdl-diag').replaceChildren(...rows.flatMap(([k, t, changed]) => [el('dt', k), el('dd', t, changed ? 'changed' : '')]));
-  $('mdl-diag-note').textContent = [...r.notes, v.engine === 'codex' ? '“Na sessão” é o que o Codex anotou do pedido; não prova qual modelo respondeu. Ele só avisa o modelo efetivo quando troca o que foi pedido, e não informa o esforço efetivo.' : 'O modelo confirmado vem em cada resposta do Claude; o esforço não é informado. A escolha abaixo vale quando a IA for o Codex.'].join(' ');
-  $('mdl-when').textContent = v.when;
-  picks($('mdl-profiles'), v.profiles.map(p => ({ label: p.label, text: p.ok || !v.at ? p.text : 'Este modelo não aceita este esforço.', on: p.on, off: !p.ok, choose: { effort: p.effort } })));
-  picks($('mdl-efforts'), [{ label: `Padrão (${v.standard.effort})`, text: 'O padrão do 2M Listen: em tarefas faladas, a demora pesa mais.', on: !v.choice.effort, choose: { effort: '' } }, ...v.efforts.map(e => ({ label: e.label[0].toUpperCase() + e.label.slice(1), text: e.description, on: v.choice.effort === e.id, choose: { effort: e.id } }))]);
-  $('mdl-ultra').textContent = v.ultra;
-  picks($('mdl-models'), [{ label: `${v.fast ? 'Automático' : 'Padrão do Codex'} (${v.standard.model})`, text: v.fast ? 'O escolhido pelo modo rápido, próprio para usar o computador.' : 'Acompanha o que o Codex indicar para a sua conta.', on: !v.choice.model, choose: { model: '' } },
-    ...v.models.map(m => ({ label: m.label, text: m.description + (m.retires ? ` Sai do ar em ${new Date(m.retires).toLocaleDateString('pt-BR')}.` : ''), on: v.choice.model === m.id, choose: { model: m.id } }))]);
-  $('mdl-at').textContent = v.at ? `Lista informada pelo Codex em ${when(v.at)}.` : 'A lista de modelos ainda não foi recebida.';
+  $('mdl-diag-note').textContent = [...r.notes, v.engine === 'codex' ? '“Na sessão” é o que o Codex anotou do pedido; não prova qual modelo respondeu. Ele só avisa o modelo efetivo quando troca o que foi pedido, e não informa o esforço efetivo.' : 'O modelo confirmado vem em cada resposta do Claude; o esforço não é informado.'].join(' ') + (draft.dirty ? ' Mostra o que está salvo, não as alterações por salvar.' : '');
+  // as escolhas, como ficariam com o rascunho
+  const p = v.preview || v, effort = draft.value('codexEffort'), model = draft.value('codexModel');
+  if (effort && p.at && !p.efforts.some(e => e.id === effort)) { // o modelo escolhido não aceita o esforço: volta ao padrão, como o app faria ao salvar
+    tell({ ok: true, text: 'O modelo escolhido não aceita aquele esforço: o esforço voltou ao padrão.' });
+    return change('codexEffort', '');
+  }
+  $('mdl-when').textContent = p.when;
+  const mark = (key, value) => draft.value(key) === value && draft.changed(key);
+  radios($('mdl-profiles'), 'perfil', p.profiles.map(x => ({ value: x.effort, label: x.label, text: x.ok || !p.at ? x.text : 'Este modelo não aceita este esforço.', on: x.on, off: !x.ok, unsaved: x.on && draft.changed('codexEffort') })), e => change('codexEffort', e));
+  radios($('mdl-efforts'), 'esforco', [{ value: '', label: `Padrão (${p.standard.effort})`, text: 'O padrão do 2M Listen: em tarefas faladas, a demora pesa mais.', on: !effort, unsaved: mark('codexEffort', '') },
+    ...p.efforts.map(e => ({ value: e.id, label: e.label[0].toUpperCase() + e.label.slice(1), text: e.description, on: effort === e.id, unsaved: mark('codexEffort', e.id) }))], e => change('codexEffort', e));
+  $('mdl-ultra').textContent = p.ultra;
+  radios($('mdl-models'), 'modelo', [{ value: '', label: `${p.fast ? 'Automático' : 'Padrão do Codex'} (${p.standard.model})`, text: p.fast ? 'O escolhido pelo modo rápido, próprio para usar o computador.' : 'Acompanha o que o Codex indicar para a sua conta.', on: !model, unsaved: mark('codexModel', '') },
+    ...p.models.map(m => ({ value: m.id, label: m.label, text: m.description + (m.retires ? ` Sai do ar em ${new Date(m.retires).toLocaleDateString('pt-BR')}.` : ''), on: model === m.id, unsaved: mark('codexModel', m.id) }))], m => change('codexModel', m));
+  $('mdl-at').textContent = p.at ? `Lista informada pelo Codex em ${when(p.at)}.` : 'A lista de modelos do Codex ainda não foi recebida. Ela chega quando uma sessão com ele começa, ou em Atualizar lista.';
   $('runs').firstElementChild.textContent = `Registro de execuções (${v.runs})`;
   $('runs-clear').disabled = !v.runs;
   $('runs-list').replaceChildren(...v.recent.map((x) => {
@@ -155,41 +250,34 @@ async function refreshModels() {
   tell(await act('refreshModels'));
   $('mdl-refresh').disabled = false;
 }
-// ------------------------------------------------------------ configurações: o que está sempre permitido
-function showConfig(on) {
-  $('config').hidden = !on; $('log').hidden = on;
-  $('btn-cfg').textContent = on ? 'Conversa' : 'Configurações';
-  if (!on) $('log').scrollTop = $('log').scrollHeight;
-  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); editing = ''; return Promise.all([loadModels(), loadConfig(), loadCommands(), loadContext(), loadRemote()]); }
-}
+
+// ------------------------------------------------------------ Privacidade
 async function loadContext() {
   const c = await act('context');
-  $('ctx').checked = c.on; $('ctx-tabs').checked = c.tabs; $('ctx-tabs').disabled = !c.on && !c.tabs;
   $('ctx-text').textContent = c.sent || 'Nada ainda.';
 }
-async function loadConfig() {
-  const list = await act('permissions');
-  $('cfg-note').textContent = list.length ? 'O assistente faz isto sem perguntar. Excluir, pagar, comprar, enviar e outras ações de risco sempre pedem confirmação.' : 'Nada foi liberado. Quando escolher “Permitir sempre” numa confirmação, aparece aqui.';
-  $('cfg-all').hidden = !list.length;
-  $('cfg-list').replaceChildren(...list.map(({ key, label, em }) => {
-    const li = document.createElement('li'), text = document.createElement('div'), when = document.createElement('small'), b = document.createElement('button');
-    text.textContent = label; when.textContent = em ? 'Liberado em ' + new Date(em).toLocaleDateString('pt-BR') : '';
-    b.textContent = 'Revogar'; b.setAttribute('aria-label', 'Revogar: ' + label);
-    b.onclick = async () => { await act('revoke', key); loadConfig(); };
-    text.append(when); li.append(text, b);
-    return li;
-  }));
+let about = null;
+async function loadAbout() {
+  about = await act('about');
+  $('about').replaceChildren(el('dt', 'Em uso'), el('dd', `${about.version} (${about.packaged ? 'instalada' : 'aberta pela pasta do projeto'})`));
+  $('data-path').textContent = about.data;
+  $('rec-note').textContent = about.recipes
+    ? `${about.recipes} ${about.recipes > 1 ? 'receitas guardadas' : 'receita guardada'}: tarefas que já deram certo e são repetidas sem consultar a IA quando você faz o mesmo pedido.`
+    : 'Nenhuma. Tarefas que dão certo podem virar receitas: o mesmo pedido é repetido sem consultar a IA.';
+  $('rec-clear').disabled = !about.recipes;
+  showUpdate();
 }
-// ------------------------------------------------------------ configurações: comandos lembrados (commands.js)
+
+// ------------------------------------------------------------ Ações e controle: comandos lembrados (commands.js)
 let editing = ''; // o que está sendo editado: a lista não é redesenhada por cima do que se escreve
 async function loadCommands(edit = editing) {
   editing = edit;
   const list = await act('commands');
   if (!list.some(c => c.id === editing)) editing = '';
-  $('cmd-note').textContent = list.length ? 'Ficam só neste computador, no seu usuário do Windows. São lembranças, não autorizações: ação de risco pede confirmação toda vez.' : 'Nenhum. Depois de uma tarefa que deu certo, diga “lembre deste comando”.';
-  $('cmd-all').hidden = !list.length; calm($('cmd-all'), 'Esquecer todos');
+  $('cmd-note').textContent = list.length ? 'Ficam só neste computador, no seu usuário do Windows.' : 'Nenhum. Depois de uma tarefa que deu certo, diga “lembre deste comando”.';
+  $('cmd-all').hidden = !list.length;
   $('cmd-list').replaceChildren(...list.map((c, i) => (c.id === editing ? commandForm(c) : commandItem(c, i))));
-  if (editing) $('cmd-list').querySelector('.edit').scrollIntoView();
+  if (editing) $('cmd-list').querySelector('.edit').scrollIntoView({ block: 'nearest' });
 }
 function commandItem(c, i) {
   const li = el('li'), text = el('div', `${i + 1}. “${c.frase}”`), side = el('div', '', 'side'), edit = el('button', 'Editar'), forget = el('button', 'Esquecer');
@@ -197,7 +285,6 @@ function commandItem(c, i) {
   if (c.resumo) text.append(el('small', 'Da outra vez: ' + c.resumo));
   if (c.contexto) text.append(el('small', 'Vale no programa: ' + c.contexto));
   if (c.faltou.length) text.append(el('small', 'Não guardado: ' + c.faltou.join(', ')));
-  if (c.risco) text.append(el('small', 'Tem ação de risco: sempre pede confirmação', 'risk'));
   edit.setAttribute('aria-label', 'Editar: ' + c.frase); forget.setAttribute('aria-label', 'Esquecer: ' + c.frase);
   edit.onclick = () => loadCommands(c.id);
   forget.onclick = async () => tell(await act('forgetCommand', c.id));
@@ -205,56 +292,103 @@ function commandItem(c, i) {
   return li;
 }
 function commandForm(c) {
-  const li = el('li', '', 'edit'), row = el('div', '', 'row'), cancel = el('button', 'Cancelar'), save = el('button', 'Salvar', 'primary');
+  const li = el('li', '', 'edit'), row = el('div', '', 'row start'), cancelEdit = el('button', 'Cancelar'), saveEdit = el('button', 'Salvar comando', 'primary');
   const field = (name, value) => {
     const label = el('label', name), input = document.createElement('input');
     input.type = 'text'; input.value = value; input.maxLength = 1000;
     input.addEventListener('pointerdown', () => act('focus')); // só agora tira o foco do programa em uso
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); if (e.key === 'Escape') cancel.click(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveEdit.click(); if (e.key === 'Escape') cancelEdit.click(); });
     label.append(input); li.append(label);
     return input;
   };
   const frase = field('Quando eu disser', c.frase), pedido = field('Faça', c.pedido), rest = c.campos.map(f => [f, field(f.nome, f.valor)]);
   if (c.campos.length) li.append(el('small', 'Deixe um campo vazio para apagá-lo. Mudar o que o comando faz apaga os detalhes guardados.'));
-  cancel.onclick = () => loadCommands('');
-  save.onclick = async () => {
+  cancelEdit.onclick = () => loadCommands('');
+  saveEdit.onclick = async () => {
     // só o que mudou
-    const change = { campos: Object.fromEntries(rest.filter(([f, i]) => i.value.trim() !== f.valor).map(([f, i]) => [f.id, i.value])) };
-    if (frase.value !== c.frase) change.frase = frase.value;
-    if (pedido.value !== c.pedido) change.pedido = pedido.value;
-    const r = await act('editCommand', c.id, change);
+    const ch = { campos: Object.fromEntries(rest.filter(([f, i]) => i.value.trim() !== f.valor).map(([f, i]) => [f.id, i.value])) };
+    if (frase.value !== c.frase) ch.frase = frase.value;
+    if (pedido.value !== c.pedido) ch.pedido = pedido.value;
+    const r = await act('editCommand', c.id, ch);
     tell(r);
     if (r.ok) loadCommands('');
   };
-  row.append(cancel, save); li.append(row);
+  row.append(cancelEdit, saveEdit); li.append(row);
   return li;
 }
-// apagar tudo pede um segundo clique
-function calm(b, text) { clearTimeout(b.timer); b.dataset.sure = ''; b.textContent = text; }
-function setMode(card) { document.body.classList.toggle('card', !!card); measure(); }
+// ------------------------------------------------------------ Ações e controle: atalhos de voz (shortcuts.js)
+// Agem na hora, como os comandos lembrados. O mesmo formulário cria e edita.
+let shortcutEdit = ''; // o id do atalho no formulário, ou '' para criar
+async function loadShortcuts() {
+  const v = await act('shortcuts');
+  if (!v) return;
+  const pick = $('vsc-action'), was = pick.value;
+  if (pick.options.length !== v.actions.length) pick.replaceChildren(...v.actions.map(a => { const o = el('option', a.label); o.value = a.id; o.title = a.text; return o; }));
+  if (was) pick.value = was;
+  if (!v.list.some(s => s.id === shortcutEdit)) setShortcutForm(null);
+  $('vsc-note').textContent = v.list.length ? `${v.list.length} de ${v.max}. Ficam só neste computador. Dá para perguntar por voz: “quais são os meus atalhos de voz?”.` : 'Nenhum ainda. Escolha uma frase e o que ela faz.';
+  $('vsc-all').hidden = !v.list.length;
+  $('vsc-add').disabled = !shortcutEdit && v.list.length >= v.max;
+  $('vsc-list').replaceChildren(...v.list.map((s) => {
+    const li = el('li', '', s.id === shortcutEdit ? 'editing' : ''), text = el('div', `“${s.frase}”`), side = el('div', '', 'side'), edit = el('button', 'Editar'), drop = el('button', 'Apagar');
+    text.append(el('small', s.label));
+    edit.setAttribute('aria-label', 'Editar o atalho: ' + s.frase); drop.setAttribute('aria-label', 'Apagar o atalho: ' + s.frase);
+    edit.onclick = () => { setShortcutForm(s); loadShortcuts(); $('vsc-phrase').focus(); };
+    drop.onclick = async () => { const r = await act('removeShortcut', s.id); tell(r); if (shortcutEdit === s.id) setShortcutForm(null); loadShortcuts(); };
+    side.append(edit, drop); li.append(text, side);
+    return li;
+  }));
+}
+function setShortcutForm(s) {
+  shortcutEdit = s ? s.id : '';
+  if (s) { $('vsc-phrase').value = s.frase; $('vsc-action').value = s.acao; }
+  $('vsc-add').textContent = s ? 'Salvar atalho' : 'Criar atalho';
+  $('vsc-cancel').hidden = !s;
+}
+async function submitShortcut() {
+  const frase = $('vsc-phrase').value, acao = $('vsc-action').value;
+  const r = shortcutEdit ? await act('editShortcut', shortcutEdit, frase, acao) : await act('addShortcut', frase, acao);
+  tell(r);
+  if (!r.ok) { $('vsc-phrase').setAttribute('aria-invalid', 'true'); $('vsc-phrase').focus(); return; }
+  $('vsc-phrase').removeAttribute('aria-invalid'); $('vsc-phrase').value = '';
+  setShortcutForm(null); loadShortcuts();
+}
 
+// apagar tudo pede um segundo clique em até 4 segundos
+function sure(b, again, fn) {
+  const text = b.textContent;
+  b.onclick = async () => {
+    if (!b.dataset.sure) {
+      b.dataset.sure = '1'; b.textContent = again;
+      b.timer = setTimeout(() => { b.dataset.sure = ''; b.textContent = text; }, 4000);
+      return;
+    }
+    clearTimeout(b.timer); b.dataset.sure = ''; b.textContent = text;
+    await fn();
+  };
+}
+
+// ------------------------------------------------------------ o que vem do app
 window.assistant.onEvent((ev) => {
-  if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; showApproval(ev.approval); render(); setMode(ev.card); }
-  else if (ev.type === 'open') { setMode(ev.card); if (!ev.open) document.activeElement?.blur(); }
-  else if (ev.type === 'allow') { if (approval?.id === ev.id) $('ap-yes').click(); } // desligado nos primeiros 700 ms: aí o toque não era para este pedido
-  else if (ev.type === 'focusApproval') { if (approval) $('approval').focus({ preventScroll: true }); }
+  if (ev.type === 'status') { state = ev.state; stopping = ev.stopping; mic = ev.mic; micNote = ev.micNote; render(); }
+  else if (ev.type === 'open') { if (!ev.open) { document.activeElement?.blur(); showLeaving(false); } }
   else if (ev.type === 'update') { update = ev; showUpdate(); }
   else if (ev.type === 'config') {
-    const shown = showConfig(ev.on);
-    if (ev.focus) (state === 'parada' ? $('btn-start') : $('text')).focus();
-    shown?.then(() => {
-      if (ev.command) return loadCommands(ev.command);
-      const at = ev.at && $(ev.at); if (!at) return;
-      const field = at.matches('form') && at.querySelector('input'); // um formulário: já pronto para digitar
-      at.scrollIntoView({ block: field ? 'center' : 'start' });
-      if (field && ev.focus) field.focus({ preventScroll: true });
-    });
+    // on: configurações (o último módulo usado, ou o do lugar pedido); sem on, a conversa. command: editar um comando lembrado.
+    // again: já estava aberta e só veio para a frente (ícone, atalho): fica no módulo em que estava
+    const id = ev.again && current ? current : ev.command ? 'acoes' : ev.at ? moduleOf(ev.at) || lastSettings : ev.on ? lastSettings : 'conversa';
+    if (current !== id) tell({ ok: true, text: '' });
+    const shown = go(id, { at: ev.command ? '' : ev.at });
+    if (ev.focus) (id === 'conversa' ? (state === 'parada' ? $('btn-start') : $('text')) : $('tab-' + id)).focus();
+    if (ev.command) shown.then(() => loadCommands(ev.command));
+    else if (ev.focus && ev.at) shown.then(() => { if ($(ev.at)?.matches('form')) $(ev.at).querySelector('input').focus(); }); // um formulário: já pronto para digitar
   }
-  else if (ev.type === 'commands') { if (!$('config').hidden && !editing) loadCommands(); }
-  else if (ev.type === 'engine') showEngine(ev.engine);
-  else if (ev.type === 'models') loadModels();
-  else if (ev.type === 'permissions') { if (!$('config').hidden) { loadConfig(); loadContext(); } }
-  else if (ev.type === 'remote') { if (!$('config').hidden) loadRemote(); }
+  else if (ev.type === 'commands') { if (current === 'acoes' && !editing) loadCommands(); }
+  else if (ev.type === 'shortcuts') { if (current === 'acoes') loadShortcuts(); }
+  else if (ev.type === 'remote') { if (current === 'remoto') loadRemote(); }
+  else if (ev.type === 'settings') loadSettings(); // mudou por fora: “aumente a legenda”, por voz
+  else if (ev.type === 'engine') { showEngine(ev.engine); loadSettings(); }
+  else if (ev.type === 'models') { loadSettings(); loadModels(); }
   else if (ev.type === 'log') add(ev.kind, ev.text);
   else if (ev.type === 'reply') add('resposta', ev.text);
   else if (ev.type === 'partial') $('partial').textContent = ev.text;
@@ -264,73 +398,38 @@ window.assistant.onEvent((ev) => {
   else if (ev.type === 'ask') { asking = !!ev.ask; render(); }
   else if (ev.type === 'stopped') add('aviso', ev.reason || 'Sessão encerrada.');
   else if (ev.type === 'micError') {
-    const el = add('erro', ev.text + ' ');
+    const box = add('erro', ev.text + ' ');
     if (ev.code === 'privacidade' || ev.code === 'microfone') {
-      const b = document.createElement('button');
-      b.textContent = 'Abrir configurações do Windows';
+      const b = el('button', 'Abrir configurações do Windows');
       b.onclick = () => act('speechSettings', ev.code);
-      el.append(b);
+      box.append(b);
     }
   }
 });
 
-// ------------------------------------------------------------ botões
+// ------------------------------------------------------------ controles da sessão
 $('btn-start').onclick = () => act('start');
-engines.forEach((b, i) => {
-  b.onclick = () => act('engine', b.dataset.engine);
-  b.onkeydown = (e) => { if (/^Arrow/.test(e.key)) { const other = engines[1 - i]; other.focus(); other.click(); } };
-});
 // ao lado do Interromper: o segundo clique de um clique duplo não pode encerrar a sessão
 $('btn-stop').onclick = () => { if (Date.now() - interruptedAt > 800) act('stop'); };
 {
-  const b = $('btn-int'), go = () => { interruptedAt = Date.now(); act('interrupt'); };
+  const b = $('btn-int'), stop = () => { interruptedAt = Date.now(); act('interrupt'); };
   // já no apertar: uma ação do assistente pode levar o mouse embora antes de o usuário soltar o botão
-  b.addEventListener('pointerdown', (e) => { if (e.button === 0) go(); });
-  b.addEventListener('click', (e) => { if (e.detail === 0) go(); }); // teclado
+  b.addEventListener('pointerdown', (e) => { if (e.button === 0) stop(); });
+  b.addEventListener('click', (e) => { if (e.detail === 0) stop(); }); // teclado
 }
 $('btn-mic').onclick = () => act('mic', !mic);
 $('up-go').onclick = () => act('update');
-$('btn-min').onclick = () => act('open', false);
-$('btn-sounds').onclick = () => { sounds = !sounds; if (sounds) play('pronto'); else if (playing) playing.stop(); act('sounds', sounds); render(); };
-// com a confirmação ativa, o foco volta ao programa em uso antes de a tarefa seguir
-for (const [id, choice] of [['ap-yes', 'uma'], ['ap-always', 'sempre'], ['ap-no', 'nao']]) $(id).onclick = () => {
-  if (!approval) return;
-  const focused = inCard();
-  if (focused) document.activeElement.blur(); // cada ativação vale para uma resposta só
-  act('approve', approval.id, choice, focused);
+$('about-go').onclick = () => act('update');
+$('btn-min').onclick = () => closeWindow();
+// o 🔔 vale na hora; se havia uma mudança dos toques por salvar, ele a substitui
+$('btn-sounds').onclick = () => {
+  sounds = !sounds;
+  if (sounds) play('pronto'); else if (playing) playing.stop();
+  act('sounds', sounds);
+  draft.sync({ ...draft.saved, sounds }); draft.set('sounds', sounds);
+  render(); renderDraft();
 };
-$('approval').addEventListener('pointerdown', async (e) => {
-  if (e.button !== 0 || e.target.closest('button')) return;
-  await act('focusApproval');
-  if (approval) $('approval').focus({ preventScroll: true });
-});
-document.addEventListener('keydown', (e) => {
-  const active = !!approval && inCard();
-  const does = approveKey(e, { active, button: active && !!cardButton(), ready: !$('ap-yes').disabled });
-  if (!does) return;
-  e.preventDefault();
-  if (does !== 'ignorar') $(does === 'permitir' ? 'ap-yes' : 'ap-no').click();
-}, true);
-// saiu para outra janela: ao voltar, é preciso ativar de novo
-window.addEventListener('blur', () => { if ($('approval').contains(document.activeElement)) document.activeElement.blur(); showKeys(); });
-for (const ev of ['focusin', 'focusout']) document.addEventListener(ev, () => setTimeout(showKeys));
-window.addEventListener('focus', showKeys);
-$('btn-cfg').onclick = () => showConfig($('config').hidden);
-$('using').onclick = () => showConfig(true);
-$('mdl-refresh').onclick = refreshModels;
-$('fast').onchange = async (e) => tell(await act('fast', e.target.checked));
-$('ctx').onchange = async (e) => { await act('setContext', e.target.checked); loadContext(); };
-$('ctx-tabs').onchange = (e) => act('setTabs', e.target.checked);
-$('ctx-sent').ontoggle = loadContext;
-$('pen').onclick = () => act('pen');
-$('mdl-reset').onclick = async () => tell(await act('resetModel'));
-$('runs-clear').onclick = async () => tell(await act('clearRuns'));
-$('cmd-all').onclick = async (e) => {
-  const b = e.target;
-  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Clique de novo para esquecer todos'; b.timer = setTimeout(() => calm(b, 'Esquecer todos'), 4000); return; }
-  editing = ''; tell(await act('forgetCommands')); loadCommands('');
-};
-$('cfg-all').onclick = async () => { await act('revokeAll'); loadConfig(); };
+$('using').onclick = () => go('ia', { focus: true });
 $('text').addEventListener('pointerdown', () => act('focus'));
 $('text').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || !e.target.value.trim()) return;
@@ -339,15 +438,52 @@ $('text').addEventListener('keydown', (e) => {
   e.target.blur();
 });
 
-// Esc fecha o painel; na confirmação ele recusa (acima) e, editando um comando, cancela a edição
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest?.('.edit')) act('open', false); });
+// ------------------------------------------------------------ configurações
+for (const [id, key] of checks) $(id).onchange = (e) => change(key, e.target.checked);
+$('save').onclick = () => save();
+$('cancel').onclick = () => cancel();
+$('leave-back').onclick = () => { showLeaving(false); $('save').focus(); };
+$('leave-drop').onclick = () => { cancel(); showLeaving(false); act('open', false); };
+$('leave-save').onclick = async () => { if (await save()) { showLeaving(false); act('open', false); } };
+$('agents-again').onclick = async () => { await loadAgents(true); tell({ ok: true, text: 'Programas procurados de novo.' }); };
+$('mdl-refresh').onclick = refreshModels;
+$('mdl-reset').onclick = () => { change('codexModel', ''); change('codexEffort', ''); tell({ ok: true, text: 'Modelo e esforço do Codex no padrão. Salve para aplicar.' }); };
+$('ctx-sent').ontoggle = loadContext;
+$('pen').onclick = () => act('pen');
+$('win-mic').onclick = $('win-mic-2').onclick = () => act('speechSettings', 'microfone');
+$('win-speech').onclick = () => act('speechSettings', 'privacidade');
+$('sounds-try').onclick = () => play('pronto');
+$('data-open').onclick = async () => tell(await act('openData'));
+sure($('runs-clear'), 'Clique de novo para limpar o registro', async () => tell(await act('clearRuns')));
+sure($('cmd-all'), 'Clique de novo para esquecer todos', async () => { editing = ''; tell(await act('forgetCommands')); loadCommands(''); });
+sure($('rec-clear'), 'Clique de novo para apagar as receitas', async () => { tell(await act('forgetRecipes')); loadAbout(); });
+sure($('vsc-all'), 'Clique de novo para apagar todos os atalhos', async () => { setShortcutForm(null); tell(await act('clearShortcuts')); loadShortcuts(); });
+$('vsc-add').onclick = () => submitShortcut();
+$('vsc-cancel').onclick = () => { $('vsc-phrase').value = ''; $('vsc-phrase').removeAttribute('aria-invalid'); setShortcutForm(null); loadShortcuts(); };
+$('vsc-action').addEventListener('pointerdown', () => act('focus'));
+$('vsc-phrase').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitShortcut(); } });
+// a legenda como ficaria, de verdade, na tela; nada é gravado
+$('cap-try').onclick = async () => tell(await act('captionSample', Object.fromEntries(CAPTION_KEYS.map(k => [k, draft.value(k)]))));
+for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go, { at: b.dataset.at });
+
+
+// Esc: editando um comando ou um atalho, cancela a edição; com a pergunta de sair na tela, volta a editar; senão, fecha.
+// Ctrl+S salva.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && shortcutEdit && e.target.closest?.('.vsc-form')) { e.preventDefault(); $('vsc-cancel').click(); $('vsc-phrase').focus(); return; } // editando um atalho: cancela a edição
+  if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest?.('.edit')) {
+    e.preventDefault();
+    if (!$('leaving').hidden) { showLeaving(false); $('save').focus(); } else closeWindow();
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+});
 document.addEventListener('contextmenu', (e) => { e.preventDefault(); act('menu'); });
 
-showConfig(false);
+go('conversa');
 act('ready').then((r) => {
   state = r.state; mic = !!r.status.mic; update = r.update; sounds = r.cfg.sounds; showEngine(r.cfg.engine);
-  if (r.status.approval) showApproval(r.status.approval);
-  setMode(r.card);
-  $('keys').replaceChildren(...r.keys.flatMap(([key, what, ok]) => [el('dt', key), el('dd', ok ? what : 'em uso por outro programa', ok ? '' : 'changed')]));
+  claudeModels = r.claudeModels || []; keys = r.keys;
+  draft.sync(r.settings); renderDraft();
+  $('keys').replaceChildren(...keys.flatMap(([key, what, ok]) => [el('dt', key), el('dd', ok ? what : 'em uso por outro programa', ok ? '' : 'changed')]));
   render(); loadModels();
 });

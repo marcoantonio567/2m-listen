@@ -15,9 +15,9 @@ const EFFORTS = { none: 'nenhum', minimal: 'mínimo', low: 'baixo', medium: 'mé
 const DEFAULT_EFFORT = 'low';
 // Modo rápido: o modelo que a OpenAI descreve como feito para usar o computador, enquanto o usuário não escolher outro
 const FAST_MODEL = 'gpt-6.1-terra';
-// O “ultra” liga a delegação a outros agentes mesmo com multi_agent desligado, e eles não passariam pelo gate.js
+// O “ultra” liga a delegação a outros agentes mesmo com multi_agent desligado, e eles agiriam por fora do app (sem registro nem “Interromper”)
 const BLOCKED = new Set(['ultra']);
-const NO_ULTRA = 'O esforço “ultra” não fica disponível aqui: ele delega partes da tarefa a outros agentes, que agiriam fora das suas confirmações.';
+const NO_ULTRA = 'O esforço “ultra” não fica disponível aqui: ele delega partes da tarefa a outros agentes, que agiriam por fora do 2M Listen, sem o botão Interromper.';
 // Os perfis só mudam o esforço. Os textos resumem as descrições que o Codex dá a cada esforço (model/list) e o guia de raciocínio da OpenAI:
 // https://developers.openai.com/api/docs/guides/reasoning
 const PROFILES = [
@@ -141,7 +141,7 @@ class Models {
     let kept = '';
     try { this.save(); } catch (e) { kept = ` Não consegui salvar (${e.message}): vale só até fechar o app.`; }
     this.onChange();
-    return { ok: true, text: (on ? 'Modo rápido ligado: menos esperas. As confirmações continuam as mesmas.' : 'Modo rápido desligado.') + kept };
+    return { ok: true, text: (on ? 'Modo rápido ligado: menos esperas.' : 'Modo rápido desligado.') + kept };
   }
   reset(what = { model: true, effort: true }) { return this.choose({ ...(what.model ? { model: '' } : {}), ...(what.effort ? { effort: '' } : {}) }); }
   words({ asked, origin, tier }) {

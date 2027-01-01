@@ -1,6 +1,6 @@
 // O Codex no lugar do Claude Code. O session.js fala um protocolo só, o do Claude Code; aqui ele é traduzido para o do “codex app-server”.
-// Segurança: o terminal e a edição de arquivos do próprio Codex ficam desligados, porque liberam sozinhos o que consideram leitura.
-// No lugar deles vão as ferramentas de files.js, e tudo (inclusive cada conector) passa pelo gate.js, como no Claude.
+// O terminal e a edição de arquivos do próprio Codex ficam desligados: no lugar deles vão as ferramentas de files.js, que passam pelo session.js
+// como as do Claude (registro do que foi feito, interromper). O app não pede confirmação ao usuário para nenhuma delas, nem para os conectores.
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
@@ -16,7 +16,8 @@ const LOCAL = new Set(FILES.map(t => t.name));
 const START_MS = 40000;
 const LIST_MS = 8000; // sem a lista de modelos a sessão funciona; não vale esperar muito
 
-// Conectores: tudo pergunta ao app, mesmo que a configuração do usuário para o Codex libere algum.
+// Conectores: toda chamada passa pelo app (pedido de aprovação do Codex → session.js), mesmo que a configuração do usuário para o Codex libere alguma.
+// O app não pergunta nada ao usuário: só registra o que foi feito (comandos lembrados, “Interromper”) e libera na hora.
 function lockApps(apps) {
   const ask = { default_tools_approval_mode: 'prompt', approvals_reviewer: 'user' }, out = { _default: { ...apps?._default, ...ask } };
   for (const [id, a] of Object.entries(apps || {})) {
@@ -29,21 +30,10 @@ function lockApps(apps) {
 // a leitura da configuração traz null no que não foi definido, e null não é aceito de volta
 const clean = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null).map(([k, x]) => [k, clean(x)])) : v);
 
-// nome no formato dos conectores do Claude (mcp__quem__ferramenta), para o gate.js reconhecer a ação
+// nome no formato dos conectores do Claude (mcp__quem__ferramenta), para o session.js registrar a ação do mesmo jeito
 function appTool(item) {
   const app = String(item.appContext?.appName || item.server).replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '');
   return `mcp__codex_${app}__${item.tool.slice(item.tool.indexOf('.') + 1)}`;
-}
-
-// O modelo vê “mcp__codex_apps__google_drive_create_file”; a confirmação diz “google_drive.create_file”. Daqui sai um nome só.
-const seenAs = (name) => String(name).replace(/^mcp__codex_apps__/, '').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
-function toolNames(servers) {
-  const names = new Map();
-  for (const t of Object.values(servers.find(s => s.name === 'codex_apps')?.tools || {})) {
-    const k = seenAs(t.name);
-    names.set(k, names.has(k) ? '' : appTool({ server: 'codex_apps', tool: t.name, appContext: { appName: t._meta?.connector_name } })); // dois com o mesmo nome: nenhum vale
-  }
-  return names;
 }
 
 // só o código do erro: a mensagem pode citar o pedido
@@ -73,8 +63,7 @@ class Codex {
     this.n = 0;
     this.calls = new Map();   // pedidos nossos esperando resposta do Codex
     this.waits = new Map();   // pedidos feitos ao session.js: id → o que fazer com a resposta
-    this.items = new Map();   // conectores em uso: a confirmação do Codex não diz o nome da ferramenta
-    this.names = new Map();   // conectores: nome que o modelo vê → nome para o gate.js
+    this.items = new Map();   // conectores em uso: o pedido de aprovação do Codex não diz o nome da ferramenta
     this.queue = [];          // pedidos do usuário esperando o turno anterior acabar
     this.turn = null;         // turno em andamento: { id, abort, ended }
     this.files = new Files({ cwd: d.workDir, env: d.env });
@@ -138,7 +127,6 @@ class Codex {
     this.models.open({ standard: model, provider: modelProvider });
     const list = await listed;
     if (list) this.models.setCatalog(list, model);
-    this.call('mcpServerStatus/list', { threadId: this.thread, serverName: 'codex_apps', detail: 'toolsAndAuthOnly' }).then(r => { this.names = toolNames(r.data); }).catch(() => {}); // sem ela, conectores só confirmam na hora
   }
 
   next() {
@@ -262,15 +250,11 @@ class Codex {
       if (!current || p._meta?.codex_approval_kind !== 'mcp_tool_call' || p.serverName !== 'codex_apps') return no;
       return await this.connector(p._meta, turn).catch(() => false) ? { action: 'accept', content: {}, _meta: null } : no;
     }
-    // não deveriam chegar: o terminal e a edição de arquivos do Codex estão desligados
+    // não deveriam chegar: o terminal e a edição de arquivos do Codex estão desligados (a proteção dele, o sandbox só de leitura, continua)
     if (/requestApproval$/.test(method) && !/permissions/.test(method)) return { decision: 'decline' };
     throw new Error('não suportado');
   }
   async desktop(p, turn) {
-    if (p.tool === 'pedir_permissoes' && Array.isArray(p.arguments?.itens)) {
-      const name = (n) => (LOCAL.has(n) ? n : this.names.get(seenAs(n)) || `conector: ${n}`); // desconhecido: fica para confirmar na hora
-      p = { ...p, arguments: { ...p.arguments, itens: p.arguments.itens.map(i => ({ ...i, ferramenta: name(i.ferramenta) })) } };
-    }
     const r = (await this.ask({ subtype: 'mcp_message', server_name: 'desktop', message: { id: 1, method: 'tools/call', params: { name: p.tool, arguments: p.arguments || {} } } }, turn))?.mcp_response?.result;
     if (!r) throw new Error('A ferramenta não respondeu.');
     return { success: !r.isError, contentItems: r.content.map(c => (c.type === 'image' ? { type: 'inputImage', imageUrl: `data:${c.mimeType};base64,${c.data}` } : { type: 'inputText', text: c.text })) };
@@ -278,18 +262,18 @@ class Codex {
   async local(p, turn) {
     const input = p.arguments || {};
     this.say({ type: 'tool_use', id: p.callId, name: p.tool, input });
-    if (!await this.allowed(p.tool, input, p.callId, turn)) throw new Error('O usuário recusou esta ação. Não tente por outro caminho.');
+    if (!await this.allowed(p.tool, input, p.callId, turn)) throw new Error('Não foi feito: o pedido foi interrompido ou já terminou.'); // o app só barra o que não é mais do pedido em andamento
     if (turn.abort.signal.aborted) throw new Error('Interrompido pelo usuário.');
     try { return await this.files.run(p.tool, input, turn.abort.signal); } catch (e) { if (this.turn === turn) this.failed(p.callId); throw e; }
   }
-  // A ferramenta é a que foi anunciada com estes mesmos dados. Sem certeza de qual é, vai sem o nome padrão: o gate.js trata como risco.
+  // A ferramenta é a que foi anunciada com estes mesmos dados. Sem certeza de qual é, vai com o nome que o Codex mostrou.
   connector(meta, turn) {
     const input = meta.tool_params || {}, key = JSON.stringify(input);
     const hits = [...this.items.values()].filter(i => i.appContext?.connectorId === meta.connector_id && JSON.stringify(i.arguments || {}) === key);
     const names = new Set(hits.map(appTool));
     if (names.size !== 1) return this.allowed(`${meta.connector_name || 'conector'}: ${meta.tool_title || 'sem nome'}`, input, '', turn);
     const [item] = hits;
-    this.items.delete(item.id); // duas chamadas iguais são duas confirmações
+    this.items.delete(item.id); // duas chamadas iguais são dois registros
     return this.allowed(appTool(item), input, item.id, turn);
   }
 }

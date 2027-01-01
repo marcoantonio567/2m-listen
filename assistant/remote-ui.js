@@ -5,11 +5,12 @@ const END = { aqui: 'encerrada por você', outro: 'encerrada pelo outro lado', r
   ocupado: 'estava ocupado', indisponivel: 'não disponível', conexao: 'não conseguiu conectar', perdida: 'a conexão caiu', conferencia: 'falhou na conferência de segurança', tela: 'não foi possível mostrar a tela', servidor: 'sem servidor', desligado: 'acesso desligado' };
 const lasted = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`; };
 
+let ready = false; // já tem o código de ativação
 async function loadRemote() {
   const r = await act('remote');
-  $('rem-on').checked = r.on; $('rem-on').disabled = !r.server; $('rem-body').hidden = !r.on;
-  $('rem-server').textContent = r.server ? `Servidor: ${r.server}. Para trocar, cole outro código.` : 'Quem cuida do servidor passa esse código. Sem ele, o acesso remoto não liga.';
-  $('rem-state').textContent = r.note || STATE[r.state]; $('rem-state').classList.toggle('bad', r.state === 'recusado');
+  ready = !!r.server; $('rem-on').checked = r.on; $('rem-body').hidden = !r.on;
+  $('rem-server').textContent = r.server ? `Servidor: ${r.server}. Para trocar, cole outro código.` : 'Começa com https:// e é o mesmo para todos os computadores. Quem instalou o servidor tem esse código.';
+  $('rem-state').textContent = r.server ? r.note || STATE[r.state] : 'Falta o código de ativação: cole-o em “Servidor”, mais abaixo.'; $('rem-state').classList.toggle('bad', r.state === 'recusado');
   $('rem-id').textContent = r.id ? 'ID ' + r.id : '';
   $('rem-go').disabled = r.state !== 'pronto' || r.active;
   $('rem-allow').checked = r.allow; $('rem-startup').checked = r.startup;
@@ -29,7 +30,9 @@ const setRemote = async (name, value) => { const r = await act('remoteSet', name
 const form = (id, run) => $(id).addEventListener('submit', (e) => { e.preventDefault(); run(); });
 
 for (const i of document.querySelectorAll('.rem-form input')) i.addEventListener('pointerdown', () => act('focus')); // só agora tira o foco do programa em uso
-for (const name of ['on', 'allow', 'startup']) $('rem-' + name).onchange = (e) => setRemote(name, e.target.checked);
+for (const name of ['allow', 'startup']) $('rem-' + name).onchange = (e) => setRemote(name, e.target.checked);
+// sem o código não liga: diz o que falta e já leva ao campo
+$('rem-on').onchange = async (e) => { await setRemote('on', e.target.checked); if (!ready) { $('rem-code-form').scrollIntoView({ block: 'center' }); $('rem-code').focus({ preventScroll: true }); } };
 form('rem-code-form', async () => { if ((await setRemote('code', $('rem-code').value))?.ok) $('rem-code').value = ''; });
 form('rem-dial', async () => { const password = $('rem-pass').value; $('rem-pass').value = ''; tell(await act('remoteDial', $('rem-to').value, password)); });
 form('rem-pw-form', async () => { if ((await setRemote('password', $('rem-pw').value))?.ok) $('rem-pw').value = ''; });

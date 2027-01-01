@@ -11,7 +11,7 @@ Duas partes, numa máquina com IP público:
 4. Abra o TURN no firewall (e no painel do provedor, se houver um lá):
    `ufw allow 3478/tcp`, `ufw allow 3478/udp` e `ufw allow 49160:49259/udp`.
 
-O **código de ativação** que se cola no 2M Listen é `https://acesso.SEU-DOMINIO/#` seguido do `ACTIVATION_CODE`. Quem o tem pode usar o servidor, mas não entra em nenhum computador: para isso ainda é preciso o aceite ou a senha de lá.
+O **código de ativação** que se cola no 2M Listen é `https://acesso.SEU-DOMINIO/#` seguido do `ACTIVATION_CODE`, o mesmo em todos os computadores. Para vê-lo inteiro: `. /opt/2m-acesso/.env; echo "https://acesso.SEU-DOMINIO/#$ACTIVATION_CODE"`. Quem o tem pode usar o servidor, mas não entra em nenhum computador: para isso ainda é preciso o aceite ou a senha de lá.
 
 ## Cuidar
 - **Trocar o código**: mude o `ACTIVATION_CODE` no `.env` e rode `docker compose up -d`. Todos precisam colar o novo; os IDs continuam os mesmos.

@@ -62,9 +62,9 @@ let update = { version: '' };
 function showUpdate() {
   $('update').hidden = !update.version;
   if (!update.version) return;
-  const busy = state !== 'parada';
+  const busy = state !== 'parada' || !!update.remote;
   $('up-text').textContent = update.updating ? `Atualizando para a versão ${update.version}. O app vai fechar e abrir de novo.`
-    : `O 2M Listen precisa ser atualizado: versão ${update.version} disponível (você usa a ${update.running}).${busy ? ' Encerre a sessão para atualizar.' : ''}`;
+    : `O 2M Listen precisa ser atualizado: versão ${update.version} disponível (você usa a ${update.running}).${busy ? ` Encerre ${update.remote ? 'o acesso remoto' : 'a sessão'} para atualizar.` : ''}`;
   $('up-go').disabled = busy || update.updating;
 }
 function showApproval(a) {
@@ -160,7 +160,7 @@ function showConfig(on) {
   $('config').hidden = !on; $('log').hidden = on;
   $('btn-cfg').textContent = on ? 'Conversa' : 'Configurações';
   if (!on) $('log').scrollTop = $('log').scrollHeight;
-  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); editing = ''; return Promise.all([loadModels(), loadConfig(), loadCommands(), loadContext()]); }
+  if (on) { $('cfg-body').scrollTop = 0; tell({ ok: true, text: '' }); editing = ''; return Promise.all([loadModels(), loadConfig(), loadCommands(), loadContext(), loadRemote()]); }
 }
 async function loadContext() {
   const c = await act('context');
@@ -242,12 +242,19 @@ window.assistant.onEvent((ev) => {
   else if (ev.type === 'config') {
     const shown = showConfig(ev.on);
     if (ev.focus) (state === 'parada' ? $('btn-start') : $('text')).focus();
-    shown?.then(() => (ev.command ? loadCommands(ev.command) : ev.at && $(ev.at).scrollIntoView()));
+    shown?.then(() => {
+      if (ev.command) return loadCommands(ev.command);
+      const at = ev.at && $(ev.at); if (!at) return;
+      const field = at.matches('form') && at.querySelector('input'); // um formulário: já pronto para digitar
+      at.scrollIntoView({ block: field ? 'center' : 'start' });
+      if (field && ev.focus) field.focus({ preventScroll: true });
+    });
   }
   else if (ev.type === 'commands') { if (!$('config').hidden && !editing) loadCommands(); }
   else if (ev.type === 'engine') showEngine(ev.engine);
   else if (ev.type === 'models') loadModels();
   else if (ev.type === 'permissions') { if (!$('config').hidden) { loadConfig(); loadContext(); } }
+  else if (ev.type === 'remote') { if (!$('config').hidden) loadRemote(); }
   else if (ev.type === 'log') add(ev.kind, ev.text);
   else if (ev.type === 'reply') add('resposta', ev.text);
   else if (ev.type === 'partial') $('partial').textContent = ev.text;

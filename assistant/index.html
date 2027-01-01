@@ -41,6 +41,32 @@
         <h2>Desenhar na tela</h2>
         <p>Com a caneta, você desenha à mão sobre qualquer programa, sem mudar nada nele. Desenhe e faça o pedido (“o que é isto que eu circulei?”): o assistente recebe onde está o desenho. Os traços somem sozinhos.</p>
         <div class="row"><button id="pen">Desenhar na tela</button></div>
+        <h2 id="rem-title">Acesso remoto</h2>
+        <p>Para ver e controlar outro computador com o 2M Listen, ou deixar que controlem este. Vem desligado, e não funciona junto com a sessão de voz.</p>
+        <form id="rem-code-form" class="field"><label>Código de ativação<input id="rem-code" type="password" autocomplete="off" placeholder="https://…#…"></label><button>Guardar</button></form>
+        <p id="rem-server"></p>
+        <label><input id="rem-on" type="checkbox"> <b>Ligar o acesso remoto</b></label>
+        <p id="rem-state" role="status"></p>
+        <div id="rem-body" hidden>
+          <div id="rem-id" title="Informe este número a quem vai controlar este computador"></div>
+          <h3>Controlar outro computador</h3>
+          <form id="rem-dial"><div class="field"><label>ID do outro<input id="rem-to" type="text" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="123 456 789"></label><label>Senha (opcional)<input id="rem-pass" type="password" autocomplete="off" maxlength="200"></label><button id="rem-go" class="primary">Conectar</button></div></form>
+          <p>Sem senha, a pessoa do outro lado precisa aceitar. Com a senha de acesso não assistido que o dono configurou lá, entra direto.</p>
+          <h3>Deixar controlarem este</h3>
+          <label><input id="rem-allow" type="checkbox"> <b>Permitir que controlem este computador</b></label>
+          <p>Cada pedido aparece na tela e só vale se alguém aceitar. Durante o controle, um aviso vermelho fica à vista, com o botão Encerrar; <b>Ctrl+Alt+P</b> também encerra.</p>
+          <div class="field"><label>Nome que aparece para o outro lado<input id="rem-name" type="text" maxlength="40" autocomplete="off"></label></div>
+          <form id="rem-pw-form" class="field"><label>Senha de acesso não assistido<input id="rem-pw" type="text" autocomplete="off" spellcheck="false" maxlength="200"></label><button type="button" id="rem-pw-new">Gerar</button><button>Guardar</button></form>
+          <p id="rem-pw-note"></p>
+          <div class="row"><button id="rem-pw-off">Remover a senha</button></div>
+          <label><input id="rem-startup" type="checkbox"> <b>Abrir o 2M Listen com o Windows</b></label>
+          <p>Para o acesso com senha funcionar depois de reiniciar. O computador precisa estar ligado, sem suspender, com o usuário conectado e sem a tela de bloqueio.</p>
+        </div>
+        <details id="rem-log"><summary>Registro de conexões</summary>
+          <p>Fica só neste computador: quem, quando, por quanto tempo e como entrou. Nada do que apareceu na tela ou foi digitado.</p>
+          <ul id="rem-list"></ul>
+          <div class="row"><button id="rem-clear">Limpar registro</button></div>
+        </details>
         <h2>Velocidade</h2>
         <label id="fast-row"><input id="fast" type="checkbox"> <b>Modo rápido</b></label>
         <p>Faz sozinho o que é simples (abrir um programa, volume), começa a pensar enquanto confere se você terminou de falar e mostra o resultado assim que os passos dão certo. No Codex, usa o modelo próprio para controlar o computador, se você não escolheu outro. As confirmações não mudam.</p>
@@ -101,5 +127,6 @@
   <script src="cues.js"></script>
   <script src="approve-keys.js"></script>
   <script src="ui.js"></script>
+  <script src="remote-ui.js"></script>
 </body>
 </html>

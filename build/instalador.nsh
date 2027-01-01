@@ -81,5 +81,6 @@
     ClearErrors
 
     RMDir /r "$LOCALAPPDATA\2m-listen-updater"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "br.local.2mlisten" ; "Abrir com o Windows", do acesso remoto
   ${endif}
 !macroend

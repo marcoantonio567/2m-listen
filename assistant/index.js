@@ -1,9 +1,10 @@
 // Assistente do computador: nada fica fixo na tela. O que ele diz aparece numa legenda temporária por cima dos programas; perguntas e
 // confirmações, só enquanto esperam resposta; a conversa e as configurações, pelo ícone perto do relógio, por atalho ou por voz.
 // Aqui ficam as janelas e a ligação com o app; a conversa e as ações ficam em session.js.
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, clipboard, Menu, powerMonitor, powerSaveBlocker, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { Session } = require('./session');
 const { Messages, fromEvent, live } = require('./messages');
 const { choose, stay, over, has, grow, big } = require('./place');
@@ -24,6 +25,12 @@ const { Runs } = require('./runs');
 const { Updater, Installed } = require('./update');
 const { fetchModels } = require('./codex');
 const { exact } = require('./quick');
+const helper = require('./helper');
+const { Remote } = require('./remote');
+const { Settings, Log } = require('./remote-store');
+const { Link } = require('./remote-link');
+const { newPassword, showId, cleanName } = require('./remote-auth');
+const { createWindows, area, screens } = require('./remote-windows');
 const { execFile, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -348,7 +355,7 @@ async function keepDrawn(ms, spots) {
   }
 }
 // ---------------------------------------------------------------- caneta do usuário (sketch.js)
-const sketch = createSketch({ popup, onChange: () => tray?.show(status, !!ask) });
+const sketch = createSketch({ popup, onChange: () => tray?.show(status, !!ask, remote?.controlled) });
 function pen() {
   // a janela da caneta fica na frente de tudo: os cliques do assistente cairiam nela
   if (!sketch.on && session?.state === 'trabalhando') return messages.add({ kind: 'aviso', text: 'Espere a tarefa terminar, ou interrompa, para desenhar na tela.', ms: 6000 });
@@ -377,7 +384,7 @@ const messageActions = {
 // ---------------------------------------------------------------- versão nova (update.js)
 const CHECK_EVERY = 30 * 60000, SNOOZE = 4 * 3600000;
 let updater = null, snoozed = 0, updating = false;
-const updateView = () => ({ version: updater.next, running: updater.running, updating });
+const updateView = () => ({ version: updater.next, running: updater.running, updating, remote: remote.active });
 function onUpdate() {
   send({ type: 'update', ...updateView() });
   messages.keep(m => !m.update || m.update === updater.next); // saiu outra ainda mais nova
@@ -385,12 +392,12 @@ function onUpdate() {
 }
 // O aviso passa pela tela e volta em 4 horas; no painel e no menu do ícone ele continua. Durante a sessão, espera: atualizar a encerraria.
 function showUpdate() {
-  if (!updater?.next || updating || open || !visible() || active() || Date.now() < snoozed || messages.items.some(m => m.update)) return;
+  if (!updater?.next || updating || open || !visible() || active() || remote.active || Date.now() < snoozed || messages.items.some(m => m.update)) return;
   snoozed = Date.now() + SNOOZE;
   messages.add({ kind: 'aviso', text: `O 2M Listen precisa ser atualizado: a versão ${updater.next} está disponível (você usa a ${updater.running}).`, ms: 30000, update: updater.next });
 }
 async function applyUpdate() {
-  if (updating || !updater.next || active()) return;
+  if (updating || !updater.next || active() || remote.active) return;
   updating = true; send({ type: 'update', ...updateView() });
   messages.keep(m => !m.update);
   const r = await updater.apply();
@@ -532,6 +539,21 @@ function modelMenu() {
     { label: 'Modelo, esforço e diagnóstico…', click: showConfig },
   ];
 }
+// a conexão direto no menu; o que precisa ser digitado abre o painel já no campo
+function remoteMenu() {
+  const s = remote.settings, say = (r) => { const ev = { type: 'log', kind: r.ok ? 'acao' : 'erro', text: r.text }; send(ev); announce(ev); };
+  const toggle = (name) => async () => { const r = await remoteSet(name, !s[name]); if (r) say(r); send({ type: 'remote' }); };
+  if (!s.server) return [{ label: 'Colocar o código de ativação…', click: showAt('rem-code-form') }];
+  return [
+    { label: 'Conectar a outro computador…', enabled: s.on && !remote.active, click: showAt('rem-dial') },
+    ...(s.on && s.id ? [{ label: `Copiar o ID deste computador: ${showId(s.id)}`, click: async () => { const id = showId(s.id); try { await clipboard.writeText(id); say({ ok: true, text: `ID ${id} copiado. Passe-o a quem vai controlar este computador.` }); } catch { say({ ok: false, text: `Não consegui copiar. O ID é ${id}.` }); } } }] : []),
+    { type: 'separator' },
+    { label: 'Ligado', type: 'checkbox', checked: s.on, click: toggle('on') },
+    { label: 'Permitir que controlem este computador', type: 'checkbox', checked: s.allow, enabled: s.on, click: toggle('allow') },
+    { type: 'separator' },
+    { label: 'Senha, nome e registro de conexões…', click: showAt('rem-title') },
+  ];
+}
 // a lista muda com a conta: vem do Codex a cada sessão e, no painel, quando se pede
 let listing = null;
 function refreshModels() {
@@ -543,9 +565,63 @@ function refreshModels() {
   return listing;
 }
 
+// ---------------------------------------------------------------- acesso remoto (remote.js)
+// Nunca junto com a sessão de voz: a IA mexeria no computador do outro pela janela dele, ou estaria com o mouse na hora de aceitar um pedido.
+const remoteWindows = createWindows({ popup });
+let remote = null, accesses = null, stopKey = false, awake = null;
+function createRemote() {
+  const dir = app.getPath('userData');
+  accesses = new Log(path.join(dir, 'assistente-acessos.jsonl'));
+  remote = new Remote({
+    settings: new Settings(path.join(dir, 'assistente-remoto.json'), { seal: (t) => safeStorage.encryptString(t).toString('base64'), open: (t) => safeStorage.decryptString(Buffer.from(t, 'base64')), name: os.hostname() }),
+    log: accesses, pid: process.pid, windows: remoteWindows, area, screens,
+    makeLink: (server, key, on) => new Link({ ...server, key, ...on }),
+    startInput: async (onExit) => helper.start(await helper.build(path.join(dir, 'assistente-bin')), 'desktop', { onExit }),
+    busy: active, endVoice: () => session.stop('Sessão encerrada: alguém entrou neste computador pelo acesso remoto.'),
+    tell: (kind, text) => { const ev = { type: 'log', kind, text }; send(ev); announce(ev); },
+    awake: (on) => { if (awake !== null) powerSaveBlocker.stop(awake); awake = on ? powerSaveBlocker.start('prevent-display-sleep') : null; }, // com a tela apagada não há o que mostrar
+    change: onRemote,
+  });
+  for (const [ev, on] of [['lock-screen', true], ['unlock-screen', false]]) powerMonitor.on(ev, () => remote.locked(on));
+  for (const ev of ['display-metrics-changed', 'display-removed', 'display-added']) screen.on(ev, () => remote.screensChanged());
+  remote.start();
+}
+function onRemote() {
+  if (remote.controlled !== stopKey) {
+    stopKey = remote.controlled; // o mesmo atalho que encerra a sessão de voz; quem controla de longe não consegue usá-lo (helper.cs)
+    if (stopKey) globalShortcut.register(STOP_KEY, () => remote.end('aqui')); else globalShortcut.unregister(STOP_KEY);
+  }
+  send({ type: 'remote' });
+  if (updater) send({ type: 'update', ...updateView() });
+  tray?.show(status, !!ask, remote.controlled);
+}
+// abrir com o Windows: sem isso, depois de reiniciar, a senha de acesso não assistido não adianta
+const startup = () => ({ path: process.execPath, args: app.isPackaged ? [] : [`"${ROOT}"`] });
+const remoteView = () => {
+  const s = remote.settings;
+  return { on: s.on, allow: s.allow, server: s.server ? new URL(s.server.url).host : '', state: remote.state, note: remote.note, id: showId(s.id), name: s.name, password: !!s.password, locked: s.locked(),
+    startup: app.getLoginItemSettings(startup()).openAtLogin, active: remote.active, log: accesses.list(30).map(r => ({ ...r, id: showId(r.id), nome: cleanName(r.nome) })) };
+};
+// Só o painel e o menu chegam aqui. Com alguém controlando, o que aumenta o acesso espera; desligar vale sempre.
+async function remoteSet(name, value) {
+  const s = remote.settings, off = value === false || name === 'removePassword';
+  if (remote.controlled && !off) return { ok: false, text: 'Encerre o acesso remoto antes de mudar isto.' };
+  try {
+    if (name === 'on') return remote.setOn(!!value);
+    if (name === 'allow') { remote.setAllow(!!value); return { ok: true, text: value ? 'Este computador pode ser controlado por quem você aceitar.' : 'Ninguém pode mais controlar este computador.' }; }
+    if (name === 'code') return remote.activate(value);
+    if (name === 'name') { const n = cleanName(value); if (n && n !== s.name) { s.name = n; s.save(); } return null; }
+    if (name === 'startup') { app.setLoginItemSettings({ ...startup(), openAtLogin: !!value }); return null; }
+    if (name === 'password') return await s.setPassword(String(value)) ? { ok: true, text: 'Senha guardada. Anote-a: ela não aparece de novo.' } : { ok: false, text: 'Use uma senha com pelo menos 10 caracteres.' };
+    if (name === 'removePassword') { s.removePassword(); return { ok: true, text: 'Senha removida. Agora só entra quem alguém aceitar na hora.' }; }
+  } catch (e) { return { ok: false, text: 'Não consegui guardar: ' + e.message }; }
+  return null;
+}
+
 // ---------------------------------------------------------------- sessão
 function startSession() {
   if (active()) return;
+  if (remote.active) return messages.add({ kind: 'aviso', text: 'Encerre o acesso remoto para usar o assistente de voz.', ms: 6000 });
   setOpen(false); partial = request = '';
   const cues = new Cues();
   loadApps();
@@ -596,7 +672,7 @@ function startSession() {
       announce(ev);
       if (['status', 'partial', 'log', 'stopped'].includes(ev.type)) setLine();
       if (ev.type === 'status') arrange();
-      tray?.show(status, !!ask);
+      tray?.show(status, !!ask, remote.controlled);
       const cue = cues.next(ev); // sempre: é ele que acompanha o estado, mesmo com os toques desligados
       if (cue === 'pronto') messages.add({ kind: 'aviso', text: 'Pode falar. Ctrl+Alt+P encerra.', ms: 4000 });
       if (cue && cfg.sounds) { session.cued(); send({ type: 'cue', name: cue }); }
@@ -632,6 +708,12 @@ const actions = {
   clearRuns: () => { try { models.clearRuns(); return { ok: true, text: 'Registro de execuções apagado.' }; } catch (e) { return { ok: false, text: 'Não consegui apagar o registro: ' + e.message }; } },
   revoke: (key) => revoke(() => permissions.revoke(key)),
   revokeAll: () => revoke(() => permissions.clear()),
+  remote: () => remoteView(),
+  remoteSet: (name, value) => remoteSet(name, value),
+  remotePassword: () => newPassword(),
+  remoteDial: async (id, password) => { const r = await remote.dial(id, String(password || '')); if (r.ok) setOpen(false); return r; },
+  remoteEnd: () => remote.end('aqui'),
+  clearAccesses: () => { try { accesses.clear(); send({ type: 'remote' }); return { ok: true, text: 'Registro de conexões apagado.' }; } catch (e) { return { ok: false, text: 'Não consegui apagar o registro: ' + e.message }; } },
   commands: () => commands.view(),
   editCommand: (id, change) => commands.edit(id, change && typeof change === 'object' ? change : {}),
   forgetCommand: (id) => commands.forget(id),
@@ -643,7 +725,8 @@ const actions = {
   menu: () => { menuOpen = true; buildMenu().popup({ window: overlay, callback: () => { menuOpen = false; if (open && !overlay.isFocused()) setOpen(false); } }); },
 };
 const buildMenu = () => Menu.buildFromTemplate([
-  ...(updater.next ? [{ label: `Atualizar para a versão ${updater.next}`, enabled: !updating && !active(), click: applyUpdate }, { type: 'separator' }] : []),
+  ...(updater.next ? [{ label: `Atualizar para a versão ${updater.next}`, enabled: !updating && !active() && !remote.active, click: applyUpdate }, { type: 'separator' }] : []),
+  ...(remote.active ? [{ label: remote.controlled ? 'Encerrar acesso remoto\tCtrl+Alt+P' : 'Encerrar acesso remoto', click: () => remote.end('aqui') }, { type: 'separator' }] : []),
   ...(active() ? [
     ...(session.state === 'trabalhando' ? [{ label: 'Interromper a tarefa', click: () => session && session.interrupt() }] : []),
     { label: 'Microfone\tCtrl+Alt+L', type: 'checkbox', checked: !!session.mic, click: listen },
@@ -653,6 +736,7 @@ const buildMenu = () => Menu.buildFromTemplate([
   { label: 'Configurações\tCtrl+Alt+O', click: showConfig },
   { label: 'Desenhar na tela\tCtrl+Alt+D', type: 'checkbox', checked: sketch.on, click: () => pen() },
   { label: 'Conversa', click: () => setOpen(true, { focus: true, talk: true }) },
+  { label: 'Acesso remoto', submenu: remoteMenu() },
   { type: 'separator' },
   { label: 'IA (vale na próxima sessão)', submenu: Object.entries(ENGINES).map(([id, label]) => ({ label, type: 'radio', checked: cfg.engine === id, click: () => setEngine(id) })) },
   ...modelMenu(),
@@ -676,6 +760,7 @@ function init(d) {
   commands = new Commands(path.join(app.getPath('userData'), 'assistente-comandos.json'), { recipes, onChange: () => send({ type: 'commands' }) }); // %APPDATA% é de cada usuário do Windows
   ipcMain.handle('assistant:do', (e, name, ...args) => {
     if (msgWin && e.sender === msgWin.webContents) return Object.hasOwn(messageActions, name) ? messageActions[name](...args) : null;
+    if (remoteWindows.sender(e.sender)) return remoteWindows.do(e.sender, name, args);
     if (sketch.sender(e.sender)) return Object.hasOwn(sketch.actions, name) ? sketch.actions[name](...args) : null;
     if (askWin && e.sender === askWin.webContents) return Object.hasOwn(askActions, name) ? askActions[name](...args) : null;
     // só a janela do assistente manda aqui: é por onde passam as confirmações
@@ -691,12 +776,14 @@ function init(d) {
   for (const change of ['display-metrics-changed', 'display-removed']) screen.on(change, () => { erase(); sketch.clear(); arrange(); });
   updater = app.isPackaged ? new Installed({ feed: require('electron-updater').autoUpdater, running: app.getVersion(), onChange: onUpdate })
     : new Updater({ root: ROOT, env: deps.cleanEnv(), onChange: onUpdate });
+  createRemote();
   setEnabled(cfg.enabled);
   updater.check();
   setInterval(() => { if (!updating) updater.check(); }, CHECK_EVERY);
 }
 function dispose() {
   if (session) session.stop();
+  remote?.dispose(); remoteWindows.dispose();
   if (overlay && !overlay.isDestroyed()) overlay.destroy();
   overlay = null; open = false;
   clearTimeout(lineTimer); line = null; messages.clear();

@@ -1,5 +1,5 @@
 // Auxiliar nativo do assistente. O app compila este arquivo com o csc.exe que já vem no Windows.
-//   helper.exe desktop   captura a tela e envia mouse/teclado (um pedido JSON por linha)
+//   helper.exe desktop   captura a tela e envia mouse/teclado (um pedido JSON por linha); também serve ao acesso remoto
 //   helper.exe mic       repassa o som do microfone (PCM 16 kHz mono) para o reconhecimento local
 //   helper.exe speech    ouve o microfone e devolve o texto em pt-BR (reconhecimento online do Windows; só reserva)
 // Fechar a entrada padrão encerra o processo (e, nos modos mic e speech, desliga o microfone).
@@ -44,11 +44,65 @@ static class Program {
       try {
         var m = Json.Deserialize<Dict>(line);
         m.TryGetValue("id", out id);
-        var r = Desktop.Handle(m);
+        var r = Remote.Handle(m) ?? Desktop.Handle(m);
         r["id"] = id; r["ok"] = true; Send(r);
       } catch (Exception e) { Send(new Dict { { "id", id }, { "ok", false }, { "error", e.Message } }); }
     }
+    Remote.Free();
     return 0;
+  }
+}
+
+// Acesso remoto: o mouse e o teclado de quem controla este computador de outro (remote-input.js). Diferente das ações da IA, o que é apertado fica
+// apertado até o outro lado soltar. own: o processo do 2M Listen. Nas janelas dele, e com os atalhos dele, quem controla de longe não mexe:
+// é ali que se aceita a conexão e se liga o acesso. Soltar vale sempre, para nada ficar preso.
+static class Remote {
+  static readonly HashSet<int> keys = new HashSet<int>();       // código de varredura, + 0x100 nas estendidas
+  static readonly HashSet<int> buttons = new HashSet<int>();
+  static readonly uint[] Down = { 0x0002, 0x0020, 0x0008, 0x0080, 0x0080 }, Up = { 0x0004, 0x0040, 0x0010, 0x0100, 0x0100 }; // esquerdo, meio, direito e os dois laterais
+
+  static int I(Dict m, string k) { object v; return m.TryGetValue(k, out v) && v != null ? Convert.ToInt32(v) : 0; }
+  static bool Own(IntPtr h, int own) { uint pid; Native.GetWindowThreadProcessId(h, out pid); return own != 0 && pid == own; }
+  static Dict Refused() { return new Dict { { "own", true } }; }
+
+  // null: a operação não é daqui
+  public static Dict Handle(Dict m) {
+    object op; m.TryGetValue("op", out op);
+    if ((op as string) == "rfree") { Free(); return new Dict(); }
+    if ((op as string) == "rkey") return Key(I(m, "scan"), I(m, "ext") != 0, I(m, "down") != 0, I(m, "own"));
+    if ((op as string) != "rmouse") return null;
+    object act; m.TryGetValue("act", out act);
+    int x = I(m, "x"), y = I(m, "y"), b = I(m, "button"), own = I(m, "own");
+    if ((act as string) == "move") { Native.Pointer(x, y, 0, 0); return new Dict(); }
+    if (b < 0 || b > 4) throw new Exception("botão desconhecido");
+    if ((act as string) == "up") { if (buttons.Remove(b)) Native.Pointer(x, y, Up[b], b > 2 ? b - 2 : 0); return new Dict(); }
+    if (Own(Native.WindowFromPoint(new Point(x, y)), own)) return Refused();
+    if ((act as string) == "down") { buttons.Add(b); Native.Pointer(x, y, Down[b], b > 2 ? b - 2 : 0); }
+    if ((act as string) == "wheel") {
+      if (I(m, "dy") != 0) Native.Pointer(x, y, 0x0800, -I(m, "dy"));
+      if (I(m, "dx") != 0) Native.Pointer(x, y, 0x1000, I(m, "dx"));
+    }
+    return new Dict();
+  }
+
+  static Dict Key(int scan, bool ext, bool down, int own) {
+    int k = scan + (ext ? 0x100 : 0);
+    if (!down) { if (keys.Remove(k)) Native.Scan(scan, ext, true); return new Dict(); }
+    if (Own(Native.GetForegroundWindow(), own)) return Refused();
+    // Ctrl+Alt+L, O, P e D (index.js), com a letra apertada por último: é nela que o Windows dispara o atalho
+    uint vk = ext ? 0 : Native.MapVirtualKey((uint)scan, 1);
+    if ((vk == 0x4C || vk == 0x4F || vk == 0x50 || vk == 0x44) && Native.GetAsyncKeyState(0x11) < 0 && Native.GetAsyncKeyState(0x12) < 0) return Refused();
+    keys.Add(k); Native.Scan(scan, ext, false);
+    return new Dict();
+  }
+
+  // a conexão acabou, ou quem controla saiu da janela: nada fica apertado
+  public static void Free() {
+    foreach (int k in new List<int>(keys)) try { Native.Scan(k & 0xFF, k > 0xFF, true); } catch { }
+    keys.Clear();
+    Point p; Native.GetCursorPos(out p);
+    foreach (int b in new List<int>(buttons)) try { Native.Pointer(p.X, p.Y, Up[b], b > 2 ? b - 2 : 0); } catch { }
+    buttons.Clear();
   }
 }
 
@@ -747,8 +801,8 @@ static class Native {
   public static void Hold(int x, int y) { var r = new RECT { left = x, top = y, right = x + 1, bottom = y + 1 }; ClipCursor(ref r); }
   public static void Release() { ClipCursor(IntPtr.Zero); }
   // Posição e botão no mesmo evento. O Windows solta o mouse quando a janela em foco muda (o próprio clique faz isso): prende de novo.
-  public static void MouseAt(int x, int y, uint flags, int data) {
-    Hold(x, y);
+  public static void MouseAt(int x, int y, uint flags, int data) { Hold(x, y); Pointer(x, y, flags, data); }
+  public static void Pointer(int x, int y, uint flags, int data) {
     int left = GetSystemMetrics(76), top = GetSystemMetrics(77), w = GetSystemMetrics(78), h = GetSystemMetrics(79); // todos os monitores
     int ax = (int)(((long)(x - left) * 65536 + w - 1) / w), ay = (int)(((long)(y - top) * 65536 + h - 1) / h);
     Push(M(ax, ay, 0x0001 | 0x4000 | 0x8000 | flags, data));
@@ -758,6 +812,7 @@ static class Native {
     bool ext = (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E || vk == 0x5B || vk == 0x5D || vk == 0x2C;
     Push(K(vk, (ushort)MapVirtualKey(vk, 0), (up ? 2u : 0u) | (ext ? 1u : 0u)));
   }
+  public static void Scan(int scan, bool ext, bool up) { Push(K(0, (ushort)scan, 8u | (up ? 2u : 0u) | (ext ? 1u : 0u))); }
   public static void Char(char c) {
     if (c == '\r') return;
     if (c == '\n') { Key(0x0D, false); Key(0x0D, true); return; }

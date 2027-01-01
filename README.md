@@ -62,6 +62,16 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
   - **Para mostrar do que você fala**: circule ou risque algo e pergunte “o que é isto?”. O pedido leva a captura daquele monitor e onde passam os traços.
   - **Somem** 30 segundos depois de concluir, quando o assistente age, no pedido seguinte ao que os usou ou com “apague o desenho”. Com a caneta parada por 1 minuto, ela se desliga. Enquanto o assistente trabalha, ela não liga.
   - **O assistente também desenha à mão livre**, quando um círculo ou uma seta não bastam: um caminho entre dois lugares, o contorno de algo irregular.
+- **Acesso remoto**: ver e controlar outro computador com o 2M Listen, ou deixar que controlem este, pela internet. Vem desligado. Fica no menu do 2M Listen: botão direito no ícone → **Acesso remoto**, com **Conectar a outro computador**, o ID deste, ligar e permitir. A senha, o nome e o registro ficam em **Configurações → Acesso remoto**.
+  - **Ligar**: cole o código de ativação, que quem cuida do servidor passa, e marque **Ligar o acesso remoto**. Cada computador recebe um ID de 9 números. Para poder ser controlado, marque também **Permitir que controlem este computador**.
+  - **Conectar**: digite o ID do outro. Sem senha, um cartão aparece lá e a pessoa tem 30 segundos para aceitar; com a senha de acesso não assistido que o dono configurou, entra direto. Cinco senhas erradas seguidas bloqueiam a entrada com senha por 1 minuto, e cada erro depois disso dobra o tempo, até 1 hora.
+  - **Número de conferência**: os dois lados veem o mesmo número de 6 dígitos. Se forem diferentes, há alguém no meio: recuse.
+  - **Aviso**: enquanto alguém controla, uma faixa vermelha diz quem é e há quanto tempo, com o botão **Encerrar**. **Ctrl+Alt+P** e o menu do ícone também encerram, na hora e mesmo sem internet. Se a faixa fechar, a conexão acaba.
+  - **O que quem controla não alcança**: as janelas e os atalhos do próprio 2M Listen (aceitar pedidos, mudar estas configurações), programas abertos como administrador, avisos do UAC e a tela de bloqueio. No resto, tem o mesmo poder de quem está sentado ali, inclusive sobre os arquivos.
+  - **Com a senha**, o computador precisa estar ligado, sem suspender e com o usuário conectado. **Abrir o 2M Listen com o Windows** ajuda depois de reiniciar.
+  - **Teclado**: as teclas vão pela posição, então os dois teclados devem ser do mesmo tipo (ABNT2 com ABNT2). Tecla Windows, Alt+Tab e Ctrl+Shift+Esc têm botões na janela, porque o Windows daqui fica com eles.
+  - **Não funciona junto com a sessão de voz**: a IA não pode aceitar um pedido nem agir no computador do outro. Um pedido feito durante a sessão recebe “ocupado”; quem entra com a senha encerra a sessão.
+  - Não leva arquivos, som nem área de transferência.
 - **Bloco de Notas, para textos compridos**: uma lista, um resumo ou um rascunho que você pediu abre lá, onde dá para rolar, copiar e usar o leitor de tela. Se uma resposta não couber na legenda, use **Ler no Bloco de Notas** ou diga “mostre a resposta no bloco de notas”.
   Ele não é usado para tudo porque toma o foco do programa em uso. Os 20 últimos textos ficam em `assistente-textos`; para guardar um, use **Salvar como**.
 - **Atualização**: quando há uma versão mais nova que a que está em uso, um aviso com o botão **Atualizar** passa pela legenda e fica no painel e no menu do ícone. O app confere ao abrir e a cada 30 minutos.
@@ -123,7 +133,11 @@ O assistente vê a tela, usa mouse e teclado e também os conectores da sua cont
 ## Dados e privacidade
 Durante a sessão, vão para a IA escolhida (Claude, da Anthropic, ou Codex, da OpenAI) os seus pedidos, cada um com os nomes, valores e textos visíveis da janela em uso (menos os campos de senha), a lista das janelas abertas e, se você autorizou, das abas dos navegadores (veja **Contexto do computador**, acima), e as capturas da tela; o áudio do microfone fica no computador (salvo na reserva do Windows, acima). O painel e as mensagens não aparecem nas capturas. Para escolher onde a legenda aparece, o app também mede quanto conteúdo há em cada parte da tela; isso não é guardado nem enviado.
 
+No acesso remoto, a tela, o mouse e o teclado vão cifrados de um computador ao outro (WebRTC). O servidor de encontro guarda só o ID e a chave pública de cada computador; quando a rede não permite a ligação direta, ele repassa os dados sem conseguir abri-los. Ao tocar, antes do aceite, os dois computadores já trocam os endereços de rede um do outro. Nada disso vai para a IA.
+
 Tudo fica em `%APPDATA%\2M Listen`:
+- `assistente-remoto.json`: as escolhas do acesso remoto. A chave deste computador, o código de ativação e a senha (só o resultado de uma conta, não ela) ficam cifrados pelo Windows, para o seu usuário.
+- `assistente-acessos.jsonl`: as conexões, feitas e recebidas, inclusive as recusadas: data, ID, nome, forma de entrada, duração e por que acabou. Ao passar de 1 MB, a metade mais antiga sai.
 - `assistente.json`: IA, modelo de cada uma, esforço e última lista de modelos do Codex, toques e contexto do computador ligados ou não e posição do botão.
 - `assistente-receitas.json`: tarefas aprendidas, incluindo os textos que você ditou nelas.
 - `assistente-comandos.json`: os comandos que você pediu para lembrar. Quando você usa um deles, ou diz uma frase parecida, o que foi guardado vai junto com o pedido para a IA.
@@ -152,8 +166,11 @@ Tudo fica em `%APPDATA%\2M Listen`:
 - `assistant/context.js`: o que a IA fica sabendo das janelas e abas abertas, e o que é escondido. Quem lê é o `helper.cs` (`windows` e `tabs`).
 - `assistant/sketch.js`: a caneta do usuário. `assistant/sketch.html`, `sketch-ui.js` e `sketch.css`: a página dela. `assistant/stroke.js`: as contas do traço à mão livre, também usadas pelos desenhos da IA.
 - `assistant/update.js`: a atualização. No app instalado, pelo repositório de downloads (`electron-updater`); na pasta, pelo Git (`git merge --ff-only`). `scripts/atualizar.js`: o `npm install` com o app fechado.
+- `assistant/remote.js`: as regras do acesso remoto: quem entra, quando a tela começa a sair e o que encerra. `remote-auth.js`: chaves, senha e número de conferência. `remote-link.js`: a ligação com o servidor. `remote-input.js`: mouse e teclado recebidos. `remote-store.js`: escolhas e registro.
+  `remote-windows.js`: as janelas. As páginas: `remote-host` (captura e envia), `remote-view` (a tela do outro), `remote-bar` (pedido e aviso), `remote-peer.js` (o WebRTC, igual nos dois lados) e `remote-ui.js` (configurações).
+- `server/`: o servidor do acesso remoto, que roda numa máquina sua; não vai no instalador. Como instalar: [server/LEIAME.md](server/LEIAME.md).
 - `electron-builder.yml` e `build/`: o instalador e as imagens dele. `npm run empacotar` gera `dist/2M-Listen-Instalador.exe`.
-- **Publicar uma versão**: faça o push na `main`. O GitHub (`.github/workflows/publicar.yml`) roda os testes, monta o instalador e publica em [2m-listen-downloads](https://github.com/marcoantonio567/2m-listen-downloads), que é público; o código continua privado. Mudanças só no README ou em `test/` não publicam.
+- **Publicar uma versão**: faça o push na `main`. O GitHub (`.github/workflows/publicar.yml`) roda os testes, monta o instalador e publica em [2m-listen-downloads](https://github.com/marcoantonio567/2m-listen-downloads), que é público; o código continua privado. Mudanças só no README, em `test/` ou em `server/` não publicam.
   - **Número**: aumente com `npm version minor --no-git-tag-version` (ou `patch`). Sem isso, o robô soma 1 ao último número publicado, mas quem usa a pasta do projeto não é avisado.
   - **Segredo `DOWNLOADS_TOKEN`** (Settings → Secrets and variables → Actions): um token *fine-grained* só do `2m-listen-downloads`, com *Contents: Read and write*. Quando ele vencer, a publicação falha até ser trocado.
 - `assistant/messages.js`: o que aparece na legenda e por quanto tempo. `assistant/place.js`: onde ela, a pergunta e a confirmação aparecem. `assistant/tray.js`: o ícone. `assistant/app-commands.js`: as frases sobre as configurações. `assistant/notes.js`: o Bloco de Notas.

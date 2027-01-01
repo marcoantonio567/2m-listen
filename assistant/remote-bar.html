@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Acesso remoto</title>
+  <link rel="stylesheet" href="remote-bar.css">
+</head>
+<body>
+  <section id="ask" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-text" hidden>
+    <b id="ask-title"></b>
+    <p id="ask-text">Essa pessoa vai ver a sua tela e usar o mouse e o teclado. Aceite só se você conhece quem pediu: bancos e empresas não pedem isso.</p>
+    <p>Número de conferência, que tem de ser o mesmo na tela dela: <strong id="ask-code"></strong></p>
+    <div class="row"><small id="left"></small><button id="no">Recusar</button><button id="yes" class="primary">Aceitar</button></div>
+  </section>
+  <section id="on" role="status" hidden><i></i><span><b id="who"></b> está controlando este computador <small id="time"></small></span><button id="end" class="stop" title="Encerrar na hora (Ctrl+Alt+P)">Encerrar</button></section>
+  <script src="remote-bar-ui.js"></script>
+</body>
+</html>

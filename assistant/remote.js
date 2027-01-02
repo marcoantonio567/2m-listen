@@ -72,7 +72,7 @@ class Remote {
     if (!this.d.settings.activate(text)) return { ok: false, text: 'Código de ativação inválido. Ele começa com https:// e tem um # no meio.' };
     if (this.d.settings.on) this.connect();
     this.d.change();
-    return { ok: true, text: 'Código de ativação guardado.' };
+    return { ok: true, text: this.d.settings.on ? 'Código de ativação guardado.' : 'Código guardado. Agora marque “Ligar o acesso remoto”.' };
   }
 
   // ------------------------------------------------------------ chamadas
